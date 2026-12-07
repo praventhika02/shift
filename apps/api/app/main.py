@@ -10,7 +10,8 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.core.config import Settings
 from app.core.errors import error_response, register_error_handlers
-from app.routers import account, system
+from app.core.request_limits import WorkflowRequestLimit
+from app.routers import account, system, workflow
 from app.services.dependencies import Services
 
 logger = logging.getLogger("uvicorn.error.shift")
@@ -28,6 +29,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     api = FastAPI(title="SHIFT API", version="0.1.0", lifespan=lifespan)
     register_error_handlers(api)
+    api.add_middleware(WorkflowRequestLimit)
 
     @api.middleware("http")
     async def request_context(request: Request, call_next):
@@ -54,11 +56,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.add_middleware(
         CORSMiddleware,
         allow_origins=config.allowed_origins,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type"],
         expose_headers=["X-Request-ID"],
     )
     api.add_api_route("/health", system.health, tags=["system"])
     api.include_router(system.router, prefix="/api/v1", tags=["system"])
     api.include_router(account.router, prefix="/api/v1")
+    api.include_router(workflow.router, prefix="/api/v1")
     return api

@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     openai_transcription_model: str = Field(default="gpt-4o-mini-transcribe", min_length=1)
     max_upload_bytes: int = Field(default=10_485_760, gt=0, le=10_485_760)
 
+    ai_timeout_seconds: float = Field(default=35, ge=1, le=60)
+    ai_retries: int = Field(default=1, ge=0, le=1)
+    ai_max_input_bytes: int = Field(default=180000, ge=4000, le=300000)
+    ai_max_output_tokens: int = Field(default=6500, ge=1000, le=12000)
+    challenge_rounds: int = Field(default=2, ge=1, le=2)
+
     @field_validator(
         "supabase_url", "supabase_publishable_key", "supabase_secret_key", "openai_api_key",
         mode="before",

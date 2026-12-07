@@ -18,4 +18,4 @@
 
 ## Delivery order
 
-Verify the foundation against a configured Supabase instance. Build source intake and verified challenge creation, then the review and deliverable flow, written handover, assessment and export. Design the mentor, AI colleague and supervisor around those application states. Use optimised static assets and Motion before considering real-time 3D.
+Verify Phase 2 against a configured Supabase instance and run the live evaluation runner. Build statement review and the corrected deliverable flow, followed by written handover, assessment and export. Design the mentor, AI colleague and supervisor around those application states. Use optimised static assets and Motion before considering real-time 3D.

@@ -1,0 +1,27 @@
+[
+  {
+    "discipline": "Life sciences",
+    "job": "Research Intern at Example Lab. Summarise teaching-lab observation data for a project lead and explain study limitations. Required: written communication.",
+    "course": "In a teaching study, 18 out of 30 archived samples were labelled condition A. Six of those 18 met the scoring criteria. The sample was selected for convenience. The study recorded association only and did not assign exposure."
+  },
+  {
+    "discipline": "Marketing",
+    "job": "Marketing Intern at Example Studio. Summarise campaign survey results and brief the marketing lead. Required: spreadsheet and written communication skills.",
+    "course": "In a coursework survey, 24 of 60 respondents preferred email and 12 preferred print. The sample was recruited from a single class. The survey measured preference rather than purchases."
+  },
+  {
+    "discipline": "Engineering",
+    "job": "Junior Design Assistant at Example Design. Summarise material-test findings and write an internal design review memo.",
+    "course": "The classroom beam model carried 120 N before a 5 mm displacement. Only three prototype trials were recorded. Testing used lightweight classroom models and did not validate full-scale loading."
+  },
+  {
+    "discipline": "Data analysis",
+    "job": "Data Intern at Example Analytics. Produce a short summary of customer support records and communicate data-quality limitations.",
+    "course": "In a synthetic classroom dataset, 78 of 120 query events closed within one day. The 14 rows with missing timestamps were excluded before calculating response time."
+  },
+  {
+    "discipline": "Humanities",
+    "job": "Museum Intern at Example Museum. Draft an exhibition interpretation brief for review by the collections team.",
+    "course": "A class archival study compared three letters and two municipal reports. The letters presented individual viewpoints. The municipal reports recorded financial totals. Sources cover a single district between 1901 and 1908."
+  }
+]

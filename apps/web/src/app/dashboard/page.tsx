@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { logout } from "@/features/account/actions";
 import { ProfileForm } from "@/features/account/forms";
@@ -23,6 +24,7 @@ export default async function Dashboard({ searchParams }: {
   return (
     <main id="main" className="shell page">
       <h1>{profile.data?.display_name ? `Welcome, ${profile.data.display_name}` : "Your workspace"}</h1>
+      <Link className="text-link" href="/dashboard/workflow">Open AI development workspace</Link>
       <section aria-labelledby="profile-title">
         <h2 id="profile-title">Student profile</h2>
         {profile.error ? <p role="alert">Your profile could not be loaded.</p> : <ProfileForm profile={profile.data} />}

@@ -38,7 +38,8 @@ class Readiness:
             async with AsyncOpenAI(
                 api_key=settings.openai_api_key.get_secret_value(), timeout=4, max_retries=0
             ) as client:
-                await client.models.retrieve(settings.openai_model)
+                for model in {settings.openai_model, settings.openai_verifier_model}:
+                    await client.models.retrieve(model)
         except APIError:
             return "unavailable"
         return "verified"

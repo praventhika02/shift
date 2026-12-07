@@ -8,4 +8,4 @@ SHIFT serves Singapore students and fresh graduates in business, engineering, co
 | Experience | Read a supervisor brief, submit independent reasoning and confidence, review an AI colleague’s grounded draft with seeded errors, then submit a professional deliverable. |
 | Demonstrate | Submit a written handover, optionally add a recorded and transcribed handover, review feedback and download a report. |
 
-Phase 1 provides the integration screen, account and profile flow, dashboard reads and experience data contracts. See the development plan for workflow implementation. Reports are practice records and must avoid certification claims.
+Phase 2 provides the development workspace from job posting intake through verified draft reveal. Statement review, corrected deliverables, handover, assessment and reports follow in later phases. Reports are practice records and must avoid certification claims.
