@@ -1,0 +1,7 @@
+# Security
+
+**Implemented.** Supabase verifies authentication. Next.js protects the dashboard on the server. FastAPI verifies bearer tokens against Supabase Auth and returns minimal identity data. Browser-readable environmental settings are limited to the API origin, project URL and publishable/anon key. Next.js server actions enforce origin checks and re-validate form inputs. API CORS accepts explicit configured origins. Request logs contain generated IDs, route templates, status and timing. Run Uvicorn with `--no-access-log` to omit raw paths and queries.
+
+The migration restricts access with row ownership, composite foreign keys and least-privilege grants. Lifecycle and assessment writes remain server-controlled. The coursework bucket imposes a 10 MiB per-object cap and MIME allowlist, with user-scoped downloads. The storage rules reserve uploads for server ingestion.
+
+**Before enabling uploads or generation.** Enforce a streaming byte cap, sniff actual formats, bound PDF and DOCX decompression and parsing, and use a time-limited worker for untrusted content. Reject unexpected formats, encrypted files and malformed containers. Treat postings and documents as data, bound prompt lengths and redact unnecessary personal data. Reserve per-user usage before starting paid work in a shared datastore. Use separate IP limits at the edge for readiness and public endpoints, and return HTTP 429 with a retry interval. Add redacted operational alerts and test RLS, retention and deletion against the target Supabase instance before inviting students.

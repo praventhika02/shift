@@ -1,0 +1,19 @@
+{
+  "name": "shift",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @shift/web",
+    "build": "npm run build -w @shift/web",
+    "start": "npm run start -w @shift/web",
+    "lint": "npm run lint -w @shift/web",
+    "typecheck": "npm run typecheck -w @shift/web",
+    "test": "npm run test -w @shift/web",
+    "test:e2e": "npm run test:e2e -w @shift/web"
+  }
+}
