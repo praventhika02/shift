@@ -23,6 +23,6 @@
 | 1 · Foundation | Supabase authentication, private storage, RLS, Next.js and FastAPI connected. Migration and browser boundary checks passed. |
 | 2 · AI engine | Real Gemini challenge generation verified in Applied AI and Analytics, Marketing, Engineering and Life Sciences. Signed-in engineering confirmed ownership, refresh and the reasoning gate. See [live AI reliability](LIVE_AI_RELIABILITY.md). |
 | 3 · Student workflow | Review locking, draft and final deliverables, written handovers, Gemini coaching, persisted reports and download validated in signed-in Marketing and Engineering browser runs. See [student experience validation](STUDENT_EXPERIENCE.md). |
-| 4 · Visual experience | Pending. |
+| 4 · Visual experience | Redesigned public and student screens, original illustrated characters, reduced-motion support and desktop/mobile browser checks. The existing API, workflow gates and database contracts carry through the redesign. |
 
 Speech capture and transcription remain deferred. Live verification used synthetic cases and does not establish human-reviewed accuracy. The Gemini Free Tier remains subject to project quotas and upstream availability.

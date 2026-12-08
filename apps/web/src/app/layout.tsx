@@ -15,7 +15,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a className="skip-link" href="#main">Skip to content</a>
         <header className="shell site-header">
           <Link href="/" className="wordmark" aria-label="SHIFT home">shift<span>.</span></Link>
-          <nav aria-label="Main navigation"><Link href="/dashboard">Workspace</Link></nav>
+          <nav aria-label="Main navigation"><Link href="/#how">How it works</Link><Link href="/dashboard">My workspace</Link></nav>
         </header>
         <Providers>{children}</Providers>
       </body>

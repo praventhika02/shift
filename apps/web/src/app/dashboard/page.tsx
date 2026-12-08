@@ -1,3 +1,5 @@
+import { ArrowRight } from "lucide-react";
+import { Character } from "@/components/character";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { logout } from "@/features/account/actions";
@@ -21,32 +23,46 @@ export default async function Dashboard({ searchParams }: {
       .order("created_at", { ascending: false }).limit(20),
     searchParams,
   ]);
+  const records = attempts.data ?? [];
   return (
     <main id="main" className="shell page">
-      <h1>{profile.data?.display_name ? `Welcome, ${profile.data.display_name}` : "Your workspace"}</h1>
-      <Link className="text-link" href="/dashboard/workflow">Start a new experience</Link>
-      <section aria-labelledby="profile-title">
-        <h2 id="profile-title">Student profile</h2>
-        {profile.error ? <p role="alert">Your profile could not be loaded.</p> : <ProfileForm profile={profile.data} />}
+      <section className="dashboard-hero">
+        <div><p className="eyebrow">Student workspace</p>
+          <h1>{profile.data?.display_name ? `Welcome, ${profile.data.display_name}` : "Your workspace"}</h1>
+          <p>{[profile.data?.education_level, profile.data?.academic_discipline].filter(Boolean).join(" · ") || "Start with a role you’re curious about."}</p>
+          <div className="actions mt-4"><Link className="button" href="/dashboard/workflow">Start a new experience <ArrowRight size={17} /></Link>
+            <a className="button button--secondary" href="#profile-title">Edit profile</a></div>
+        </div>
+        <Character role="mentor" state={records.length ? "encouragement" : "pointing"}/>
       </section>
-      <section aria-labelledby="experience-title">
-        <h2 id="experience-title">Recent experiences</h2>
-        {attempts.error ? <p role="alert">Your experiences could not be loaded.</p>
-          : attempts.data.length === 0 ? <p>No saved experiences yet.</p>
-            : <ul>{attempts.data.map((attempt) => {
-              const challenge = Array.isArray(attempt.challenges) ? attempt.challenges[0] : attempt.challenges;
-              return <li key={attempt.id}>
-                <Link className="text-link" href={`/dashboard/workflow?attempt=${attempt.id}`}>
-                  {attempt.state === "completed" ? "Open report" : "Continue experience"}:
-                  {" "}{challenge?.title ?? "Workplace experience"}
-                </Link>
-              </li>;
-            })}</ul>}
-      </section>
-      <form action={logout}>
-        {params.logout === "failed" && <p role="alert">Sign-out failed. Try again.</p>}
-        <button className="button">Sign out</button>
-      </form>
+      <div className="dashboard-grid">
+        <section className="panel" aria-labelledby="experience-title">
+          <h2 id="experience-title">Recent experiences</h2>
+          {attempts.error ? <p role="alert">Your experiences could not be loaded.</p> :
+            records.length === 0 ? <p>No saved experiences yet. Explore a real job posting and bring a piece of coursework to get started.</p> :
+              [false, true].map((completed) => {
+                const items = records.filter((attempt) => (attempt.state === "completed") === completed);
+                return items.length > 0 && <div className="experience-list" key={String(completed)}>
+                  <h3>{completed ? "Completed experiences" : "In progress"}</h3>
+                  {items.map((attempt) => {
+                    const challenge = Array.isArray(attempt.challenges) ? attempt.challenges[0] : attempt.challenges;
+                    return <Link key={attempt.id} href={`/dashboard/workflow?attempt=${attempt.id}`}>
+                      <span><strong>{challenge?.title ?? "Workplace experience"}</strong>
+                      <small>{completed ? "Open report" : "Continue experience"}</small></span><ArrowRight size={17} aria-hidden="true" />
+                    </Link>;
+                  })}
+                </div>;
+              })}
+        </section>
+        <section className="panel" aria-labelledby="profile-title">
+          <h2 id="profile-title">Student profile</h2>
+          {profile.error ? <p role="alert">Your profile could not be loaded.</p> : <ProfileForm profile={profile.data} />}
+          <form action={logout}>
+            {params.logout === "failed" && <p role="alert">Sign-out failed. Try again.</p>}
+            <button className="button button--secondary">Sign out</button>
+          </form>
+        </section>
+      </div>
     </main>
   );
 }

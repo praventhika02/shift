@@ -29,7 +29,7 @@ In another terminal at the repository root:
 npm.cmd run dev
 ```
 
-Open `http://localhost:3000` for the live process check and `http://localhost:8000/docs` for OpenAPI. The API starts with blank credentials. In that configuration the public health check works, the account page displays its configuration state, and readiness returns HTTP 503.
+Open `http://localhost:3000` for the student experience, `http://localhost:3000/status` for the live process check and `http://localhost:8000/docs` for OpenAPI. The API starts with blank credentials. In that configuration the public health check works, the account page displays its configuration state, and readiness returns HTTP 503.
 
 ## Connect a Supabase project
 
@@ -60,9 +60,18 @@ Pop-Location
 
 Browser checks start the production web build and a local API on ports 3000 and 8000. Stop the development servers first, or set SHIFT_E2E_WEB_PORT and SHIFT_E2E_API_PORT and build with NEXT_PUBLIC_API_BASE_URL pointing to the test API port. For a credential-free run, build with the example web environment. The Python and browser checks use controlled test cases without paid AI requests. Managed Supabase sign-up, confirmation, storage and live AI access are integration checks that require project configuration.
 
-The checkpoint passed 69 pytest, 9 Vitest, and 4 Playwright regression tests. Live Gemini challenges verified in four disciplines in Phase 2. After the Phase 3 migration, the marketing and engineering signed-in workflows both passed, including refresh, fresh sign-in, isolation, and scoped test cleanup.
+To include the signed-in UI fixture in a credential-free browser run, set the following two PowerShell variables before the build and keep them set for Playwright. The fixture runs only on this loopback address and uses synthetic state. It makes no requests to managed Supabase or Gemini.
 
-Written handover and text report downloads are supported. Spoken recording, transcription, and the final visual redesign remain deferred. Gemini Free Tier can return transient errors or rate limits. Feedback is for a simulated exercise.
+```powershell
+$env:NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:15432"
+$env:NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_local_fixture"
+npm.cmd run build
+npm.cmd run test:e2e
+```
+
+The Phase 1–3 checkpoint passed 69 pytest, 9 Vitest, and 4 Playwright regression tests. Live Gemini challenges verified in four disciplines in Phase 2. After the Phase 3 migration, the marketing and engineering signed-in workflows both passed, including refresh, fresh sign-in, isolation, and scoped test cleanup.
+
+Phase 4 adds the public landing page, two-step student profile setup, and responsive account, dashboard, discovery, review, handover and report screens. The local hero portrait is an optimized raster illustration. The application uses original layered SVG characters with reduced-motion support. Written handover and text report downloads are supported. Spoken recording and transcription remain deferred. Gemini Free Tier can return transient errors or rate limits. Feedback is for a simulated exercise.
 
 ## Documentation
 

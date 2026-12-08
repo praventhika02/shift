@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Character } from "@/components/character";
+import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -68,13 +69,13 @@ function DecisionForm({ statement, saved, submit }: {
   });
   const action = useWatch({ control, name: "action" });
   return (
-    <form onSubmit={handleSubmit((data) => submit({
+    <form className="editor-panel decision-card" onSubmit={handleSubmit((data) => submit({
       statement_id: statement.id, ...data, correction: data.action === "modify" ? data.correction ?? null : null,
     }))}>
       <h3>{statement.section}</h3>
       <p>{statement.text}</p>
       <Evidence evidence={statement.evidence} />
-      <label>Decision<select required {...register("action")}>
+      <label>Decision<select aria-label="Decision" required {...register("action")}>
         <option value="">Choose a decision</option><option value="accept">Accept</option>
         <option value="modify">Modify</option><option value="reject">Reject</option>
       </select></label>
@@ -122,27 +123,30 @@ function Results({ report }: { report: Report }) {
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  return <section>
-    <button className="button" onClick={download}>Download readable report</button>
+  return <section className="report">
+    <button className="button" onClick={download}>Download readable report (.txt)</button>
     <article id="report-content">
       <h2>Workplace experience report</h2>
       <p>Evidence and coaching from a simulated workplace exercise.</p>
       <p>Role · {experience.role}</p><p>Task · {experience.brief.objective}</p>
       <p>Coursework · {experience.coursework_title}</p>
-      <h3>Judgment practice</h3>
-      <p>{metrics.detected} of {metrics.mistakes} mistakes identified. {metrics.missed} missed.
-        {" "}{metrics.false_alarms} false alarms. {metrics.correct_accepted} correct statements accepted.</p>
+      <h3>Measured review outcomes</h3>
+      <div className="metric-grid">{([
+        ["Verified mistakes", metrics.mistakes], ["Detected", metrics.detected], ["Missed", metrics.missed],
+        ["False alarms", metrics.false_alarms], ["Correct acceptances", metrics.correct_accepted],
+      ] as const).map(([name, value]) => <div key={name}><strong>{value}</strong>{name}</div>)}</div>
       <p>Detection rate {rate(metrics.detection_rate)} · False-alarm rate {rate(metrics.false_alarm_rate)}</p>
       <p>Mean confidence {metrics.mean_confidence === null ? "Not applicable" : `${metrics.mean_confidence.toFixed(1)} / 100`}
         {" "}· Agreement with the verified key {rate(metrics.accuracy)}</p>
-      <h3>Independent reasoning</h3>
+      <h3>Model-assisted coaching</h3>
+      <h4>Independent reasoning</h4>
       {Object.entries(report.initial_reasoning).map(([key, value]) => <p key={key}>{label(key)} · {value}</p>)}
       <p>{feedback.independent_reasoning}</p>
       {report.draft.map((statement) => {
         const judgment = metrics.judgments.find((value) => value.statement_id === statement.id);
         const decision = experience.decisions.find((value) => value.statement_id === statement.id);
         const notes = feedback.statements.find((value) => value.statement_id === statement.id);
-        return <section key={statement.id}>
+        return <section className="decision-card editor-panel" key={statement.id}>
           <h3>{statement.section}</h3><p>{statement.text}</p>
           <p>{judgment?.mistaken ? "Verified mistake" : "Supported statement"} · {decision?.action}
             {" "}· Confidence {judgment?.confidence}/100</p>
@@ -181,6 +185,9 @@ export function StudentExperience({ attempt, owner }: { attempt: string; owner: 
     queryKey: ["experience-report", owner, attempt], queryFn: () => workflow<Report>(`${prefix}/report`),
     enabled: stage?.state === "completed",
   });
+  const [confirming, setConfirming] = useState(false);
+  const confirmation = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (confirming) confirmation.current?.showModal(); }, [confirming]);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -205,8 +212,20 @@ export function StudentExperience({ attempt, owner }: { attempt: string; owner: 
     <p>{current.error.message}</p><button onClick={() => void current.refetch()}>Retry</button>
   </div> : <p role="status">Loading experience…</p>;
 
+  const active = stage.state === "completed" ? 4 : stage.state === "review_finalised" ? 3
+    : stage.review_submitted ? 2 : stage.state === "reviewing" ? 1 : 0;
   return <>
+    <p className="eyebrow">Workplace simulation</p>
     <h1>{stage.brief.title}</h1>
+    <nav className="workflow-path" aria-label="Workplace experience progress">
+      {["Reasoning", "AI review", "Deliverable", "Handover", "Report"].map((step, index) =>
+        <span key={step} aria-current={index === active ? "step" : undefined}>{step}</span>)}
+    </nav>
+    <div className="experience-grid">
+    <aside className="context-panel panel" aria-label="Workplace brief and evidence">
+    <Character role={active === 1 ? "colleague" : "supervisor"}
+      state={active === 4 ? "completed" : active === 3 ? pending ? "reviewing" : "waiting" : active === 1 && pending ? "processing" : "presenting"}/>
+    <h2>Supervisor brief</h2>
     <p>{stage.brief.supervisor_brief}</p>
     <p>Audience · {stage.brief.audience}</p><p>Deliverable · {stage.brief.deliverable}</p>
     <details><summary>Task requirements</summary>
@@ -217,7 +236,9 @@ export function StudentExperience({ attempt, owner }: { attempt: string; owner: 
     <details><summary>Source evidence · {stage.coursework_title}</summary>
       <ul>{stage.evidence.map((item) => <li key={item.id}>{item.id} · {item.location} · {item.text}</li>)}</ul>
     </details>
-    <p role="status">{message}</p>{error && <p role="alert">{error}</p>}
+    </aside>
+    <div className="document-panel panel" aria-busy={pending}>
+    <p className="workflow-status" role="status">{pending ? "Saving or processing your work…" : message}</p>{error && <p role="alert">{error}</p>}
     <fieldset disabled={pending}>
       {stage.state === "briefed" && <section>
         <h2>Independent reasoning</h2>
@@ -241,9 +262,20 @@ export function StudentExperience({ attempt, owner }: { attempt: string; owner: 
             {draft.data.statements.map((statement) => <DecisionForm key={statement.id} statement={statement}
               saved={stage.decisions.find((decision) => decision.statement_id === statement.id)}
               submit={(decision) => void submit("review", decision, "Decision saved.")} />)}
+            <label>Review progress<progress value={stage.decisions.length} max={draft.data.statements.length} /></label>
             <p>{stage.decisions.length} of {draft.data.statements.length} decisions saved.</p>
             <button className="button" disabled={stage.decisions.length !== draft.data.statements.length}
-              onClick={() => void submit("review/submit", undefined, "Review submitted and locked.")}>Submit and lock review</button>
+              onClick={() => setConfirming(true)}>Submit and lock review</button>
+            {confirming && <dialog className="confirm-review panel" ref={confirmation} aria-labelledby="lock-title" onClose={() => setConfirming(false)}>
+              <h3 id="lock-title">Lock your review?</h3><p>Your saved decisions will become final.</p>
+              <div className="actions">
+                <button className="button button--secondary" onClick={() => confirmation.current?.close()}>Keep editing</button>
+                <button className="button" onClick={() => {
+                  confirmation.current?.close();
+                  void submit("review/submit", undefined, "Review submitted and locked.");
+                }}>Confirm and lock review</button>
+              </div>
+            </dialog>}
           </>}
       </section>}
       {stage.state === "reviewing" && stage.review_submitted && <section>
@@ -276,5 +308,6 @@ export function StudentExperience({ attempt, owner }: { attempt: string; owner: 
       : report.isError ? <div role="alert"><p>{report.error.message}</p>
         <button onClick={() => void report.refetch()}>Retry report</button></div>
       : <p role="status">Loading report…</p>)}
+    </div></div>
   </>;
 }

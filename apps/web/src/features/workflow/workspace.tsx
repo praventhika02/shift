@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { Character } from "@/components/character";
+import { FileUpload } from "@/components/file-upload";
 import { useState, type FormEvent } from "react";
 import { post, workflow, type Attempt, type Brief, type Candidate, type Citation, type Course,
   type Job, type Selection, type Statement, type Status } from "./client";
@@ -112,7 +114,9 @@ export function Workspace({ owner }: { owner: string }) {
   }
 
   return (
-    <>
+    <div className="discover-layout">
+      <div className="panel workflow-guide"><div><p className="eyebrow">Discover</p><h2>Find the connection</h2><p>Bring a real job posting and a piece of your coursework.</p></div><Character role={busy ? "colleague" : "mentor"} state={busy ? "working" : status ? "encouragement" : "pointing"}/></div>
+      <nav className="workflow-path" aria-label="Discovery progress">{["Explore a role", "Bring your coursework", "Match evidence", "Workplace briefing"].map((step, index) => <span key={step} aria-current={index === (brief ? 3 : job && course ? 2 : job ? 1 : 0) ? "step" : undefined}>{step}</span>)}</nav>
       <button className="text-link" type="button" disabled={!!busy}
         onClick={() => void run("Restoring saved workflow…", restore)}>Continue saved setup</button>
       <p className="workflow-status" role="status">{busy}</p>
@@ -187,7 +191,7 @@ export function Workspace({ owner }: { owner: string }) {
             await remember({ job: job?.id, course: record.id });
           })}>
             <label>Coursework title<input name="title" maxLength={250} required /></label>
-            <label>Upload PDF, DOCX or TXT<input type="file" name="file" accept=".pdf,.docx,.txt" /></label>
+            <FileUpload />
             <label>Or paste coursework<textarea name="coursework" maxLength={50000} rows={6} /></label>
             <button className="button">Process coursework</button>
           </form>
@@ -288,6 +292,6 @@ export function Workspace({ owner }: { owner: string }) {
           ))}</ol>}
         </section>}
       </fieldset>
-    </>
+    </div>
   );
 }

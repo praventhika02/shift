@@ -33,6 +33,7 @@ export async function completeExperience({ owner, page, otherPage, call, request
   assert.equal((await call(otherPage, `${prefix}/experience`)).status, 404);
   assert.equal((await call(otherPage, `${prefix}/review`, firstDecision)).status, 404);
   await page.getByRole("button", { name: "Submit and lock review" }).click();
+  await page.getByRole("button", { name: "Confirm and lock review" }).click();
   await page.getByRole("heading", { name: "Write your workplace deliverable" }).waitFor();
   assert.equal((await run("review", firstDecision)).status, 409);
   assert.equal((await run("handover/submit", { content: "Premature handover" })).status, 409);
@@ -76,6 +77,8 @@ export async function completeExperience({ owner, page, otherPage, call, request
   await page.goto("/dashboard");
   await page.getByLabel("Name", { exact: true }).fill("Synthetic student");
   await page.getByLabel("Education level").fill("University");
+  const continueProfile = page.getByRole("button", { name: "Continue", exact: true });
+  if (await continueProfile.isVisible()) await continueProfile.click();
   await page.getByLabel("Academic discipline").fill(sample.discipline);
   await page.getByLabel("Career interests").fill("Research and analysis");
   await page.getByRole("button", { name: "Save profile" }).click();
