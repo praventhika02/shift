@@ -55,7 +55,8 @@ async def parse_cited(ai: AI, stage: str, instruction: str, payload, schema, sou
     for attempt in range(2):
         suffix = (
             " Copy each quotation directly from its cited segment, without paraphrasing, "
-            "normalising numbers, or joining separate excerpts. Include all required fields."
+            "normalising numbers, or joining separate excerpts. Include all required fields. "
+            "Keep each fact text under 180 characters and each quote within one excerpt."
             if attempt
             else ""
         )
@@ -171,7 +172,9 @@ async def ingest(
         "coursework_context",
         "Describe the actual coursework. Cite every observation, method, assumption, stated "
         "limitation and transferable idea. Use empty arrays or null where information is absent. "
-        "Preserve values, denominators and units in quantitative observations.",
+        "Preserve values, denominators and units in quantitative observations. "
+        "Use one sentence under 180 characters for each fact, including the objective, "
+        "and cite only the most relevant supplied excerpt for each fact.",
         {"sources": [item.model_dump() for item in source]},
         AcademicContext,
         source,

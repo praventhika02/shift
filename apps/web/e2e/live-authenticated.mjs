@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
+import { completeExperience } from "./phase-three-live-steps.mjs";
 
 process.loadEnvFile(new URL("../../api/.env", import.meta.url));
 const { SHIFT_SUPABASE_URL: project, SHIFT_SUPABASE_SECRET_KEY: secret,
@@ -17,6 +18,15 @@ const samples = JSON.parse(await readFile(new URL(
 const sample = samples[Number(process.env.SHIFT_LIVE_SAMPLE ?? 2) - 1];
 const adminHeader = { apikey: secret, "Content-Type": "application/json" };
 if (secret.startsWith("eyJ")) adminHeader.Authorization = `Bearer ${secret}`;
+if (process.env.SHIFT_LIVE_PHASE3 === "yes") {
+  const response = await fetch(new URL(
+    "/rest/v1/attempts?select=review_submitted_at,handover_submitted_at&limit=0", project,
+  ), { headers: adminHeader });
+  if (!response.ok) {
+    console.error(`Phase 3 preflight could not verify the required schema (HTTP ${response.status}).`);
+    process.exit(1);
+  }
+}
 const users = [];
 const browser = await chromium.launch();
 
@@ -56,11 +66,21 @@ async function cleanup(owner) {
   }
   const deleted = await request(`/auth/v1/admin/users/${owner}`, { method: "DELETE" });
   assert(deleted.ok, "Could not delete temporary test account");
-  const remaining = await request(`/rest/v1/challenge_generations?select=id&user_id=eq.${owner}`);
-  assert(remaining.ok && (await remaining.json()).length === 0, "Test challenges remain");
+  const tables = ["job_analyses", "coursework", "coursework_matches", "challenge_generations",
+    "challenges", "attempts", "initial_reasoning", "review_decisions", "deliverables", "handovers",
+    "assessments"];
+  if (process.env.SHIFT_LIVE_PHASE3 === "yes") tables.push("student_workspaces");
+  await Promise.all(tables.map(async (table) => {
+    const remaining = await request(`/rest/v1/${table}?select=user_id&user_id=eq.${owner}&limit=1`);
+    assert(remaining.ok && (await remaining.json()).length === 0, `Temporary rows remain in ${table}`);
+  }));
+  const storage = await request("/storage/v1/object/list/coursework", {
+    method: "POST", body: JSON.stringify({ prefix: owner, limit: 1 }),
+  });
+  assert(storage.ok && (await storage.json()).length === 0, "Temporary objects remain");
   const auth = await request(`/auth/v1/admin/users/${owner}`);
   assert.equal(auth.status, 404, "Test user still exists");
-  console.log("Temporary account, storage and challenge cleanup verified.");
+  console.log("Temporary account, storage and workflow row cleanup verified.");
 }
 
 async function login(user) {
@@ -73,7 +93,7 @@ async function login(user) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL("**/dashboard");
   await page.goto("/dashboard/workflow");
-  await page.getByRole("heading", { name: "AI development workspace" }).waitFor();
+  await page.getByRole("heading", { name: "Start a workplace experience" }).waitFor();
   return page;
 }
 
@@ -158,7 +178,7 @@ try {
   const ownership = await request(`/rest/v1/challenges?select=user_id&id=eq.${status.id}`);
   assert.deepEqual(await ownership.json(), [{ user_id: owner.id }]);
   await page.reload();
-  await page.getByRole("button", { name: "Resume this tab’s workflow" }).click();
+  await page.getByRole("button", { name: "Continue saved setup" }).click();
   await page.getByRole("heading", { name: "4. Read the supervisor brief" }).waitFor();
 
   const attemptRequest = page.waitForResponse(response => response.url().endsWith("/attempts"));
@@ -196,6 +216,9 @@ try {
     { apikey: publishable, Authorization: `Bearer ${token}` });
   assert([401, 403].includes(keyResponse.status), "The user could read a private key table");
   console.log("Browser workflow verified ownership, refresh, private isolation and reasoning gate.");
+  if (process.env.SHIFT_LIVE_PHASE3 === "yes") {
+    await completeExperience({ owner, page, otherPage, call, request, login, sample, status, attempt, draft });
+  }
 } catch (error) {
   // Avoid Playwright request traces or upstream response bodies in live test output.
   console.error("Live browser test failed:", error instanceof assert.AssertionError ? error.message : error.name);

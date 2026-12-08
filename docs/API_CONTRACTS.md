@@ -23,3 +23,20 @@ Domain types live under `apps/api/app/schemas/`. The public challenge summary ha
 | GET /attempts/{id}/draft | Read visible statements. Before reasoning it returns HTTP 409. Unowned records return HTTP 404. |
 
 All workflow endpoints require a verified Supabase bearer token. See OpenAPI for request and response shapes.
+
+## Student experience
+
+Authenticated Phase 3 routes under `/api/v1`
+
+| Method and path | Result |
+| --- | --- |
+| GET /experience-cursor and POST /experience-cursor | Read and save the current intake references. |
+| GET /attempts/{id}/experience | Read owned student work and stage, including saved drafts and decisions. |
+| POST /attempts/{id}/review | Save one validated decision. |
+| POST /attempts/{id}/review/submit | Require all decisions and lock the review. |
+| POST /attempts/{id}/deliverable/{save or submit} | Save a draft or lock the final deliverable. |
+| POST /attempts/{id}/handover/{save or submit} | Save a draft or lock the written submission. |
+| POST /attempts/{id}/assessment | Claim or check a Gemini assessment. Completion is transactional. |
+| GET /attempts/{id}/report | Read an owned completed report. |
+
+The report republishes student work and evidence-linked feedback. The answer key and provider trace remain private.

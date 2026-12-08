@@ -11,7 +11,7 @@ from starlette.middleware.cors import CORSMiddleware
 from app.core.config import Settings
 from app.core.errors import error_response, register_error_handlers
 from app.core.request_limits import WorkflowRequestLimit
-from app.routers import account, system, workflow
+from app.routers import account, experience, system, workflow
 from app.services.dependencies import Services
 
 logger = logging.getLogger("uvicorn.error.shift")
@@ -20,6 +20,7 @@ logger = logging.getLogger("uvicorn.error.shift")
 def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or Settings()
     logger.setLevel(config.log_level)
+    logging.getLogger("uvicorn.access").disabled = True
 
     @asynccontextmanager
     async def lifespan(api: FastAPI):
@@ -64,4 +65,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(system.router, prefix="/api/v1", tags=["system"])
     api.include_router(account.router, prefix="/api/v1")
     api.include_router(workflow.router, prefix="/api/v1")
+    api.include_router(experience.router, prefix="/api/v1")
     return api

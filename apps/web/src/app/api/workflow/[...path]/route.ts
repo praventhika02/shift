@@ -4,8 +4,8 @@ import { supabaseServer } from "@/lib/supabase";
 
 const uuid = "[0-9a-fA-F-]{36}";
 const allowed = {
-  GET: new RegExp(`^(job-analyses/${uuid}|coursework/${uuid}|challenges/${uuid}/(status|brief)|attempts/${uuid}/draft)$`),
-  POST: new RegExp(`^(job-analyses|coursework/(text|upload)|matches|challenges|challenges/${uuid}/attempts|attempts/${uuid}/reasoning)$`),
+  GET: new RegExp(`^(job-analyses/${uuid}|coursework/${uuid}|challenges/${uuid}/(status|brief)|experience-cursor|attempts/${uuid}/(draft|experience|report))$`),
+  POST: new RegExp(`^(job-analyses|coursework/(text|upload)|matches|challenges|challenges/${uuid}/attempts|experience-cursor|attempts/${uuid}/(reasoning|assessment|review(/submit)?|(deliverable|handover)/(save|submit)))$`),
 };
 
 function error(status: number, message: string) {

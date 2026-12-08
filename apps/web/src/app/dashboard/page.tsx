@@ -24,7 +24,7 @@ export default async function Dashboard({ searchParams }: {
   return (
     <main id="main" className="shell page">
       <h1>{profile.data?.display_name ? `Welcome, ${profile.data.display_name}` : "Your workspace"}</h1>
-      <Link className="text-link" href="/dashboard/workflow">Open AI development workspace</Link>
+      <Link className="text-link" href="/dashboard/workflow">Start a new experience</Link>
       <section aria-labelledby="profile-title">
         <h2 id="profile-title">Student profile</h2>
         {profile.error ? <p role="alert">Your profile could not be loaded.</p> : <ProfileForm profile={profile.data} />}
@@ -35,7 +35,12 @@ export default async function Dashboard({ searchParams }: {
           : attempts.data.length === 0 ? <p>No saved experiences yet.</p>
             : <ul>{attempts.data.map((attempt) => {
               const challenge = Array.isArray(attempt.challenges) ? attempt.challenges[0] : attempt.challenges;
-              return <li key={attempt.id}>{challenge?.title ?? "Workplace experience"} · {attempt.state.replaceAll("_", " ")}</li>;
+              return <li key={attempt.id}>
+                <Link className="text-link" href={`/dashboard/workflow?attempt=${attempt.id}`}>
+                  {attempt.state === "completed" ? "Open report" : "Continue experience"}:
+                  {" "}{challenge?.title ?? "Workplace experience"}
+                </Link>
+              </li>;
             })}</ul>}
       </section>
       <form action={logout}>

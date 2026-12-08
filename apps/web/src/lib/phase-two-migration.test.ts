@@ -19,6 +19,7 @@ beforeAll(async () => {
     create role service_role bypassrls;
     create schema auth;
     create schema storage;
+    grant usage on schema auth to authenticated;
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
@@ -31,7 +32,7 @@ beforeAll(async () => {
       select (string_to_array($1, '/'))[1:cardinality(string_to_array($1, '/'))-1]
     $$;
   `);
-  for (const name of ["20261207000100_foundation", "20261207000200_ai_engine"]) {
+  for (const name of ["20261207000100_foundation", "20261207000200_ai_engine", "20261208000100_student_experience"]) {
     await db.exec(await readFile(new URL(`../../../../supabase/migrations/${name}.sql`, import.meta.url), "utf8"));
   }
   await db.exec(`
@@ -85,6 +86,48 @@ it("persists an idempotent publication and releases only the owned draft after r
   try {
     await expect(db.query("select * from challenge_keys")).rejects.toThrow("permission denied");
     await expect(scalar("select shift_get_draft($1,$2) as value", [owner, attempt.id])).rejects.toThrow("permission denied");
+  } finally {
+    await db.exec("reset role");
+  }
+  const progress = (action: string, data: object = {}, user = owner) =>
+    scalar<{ ok?: boolean; status?: string; lease?: string } | null>(
+      "select shift_progress($1,$2,$3,$4) as value", [user, attempt.id, action, JSON.stringify(data)],
+    );
+  const decision = (id: string) => ({
+    statement_id: id, action: "accept", reasoning: "Synthetic justified decision", confidence: 75,
+  });
+  expect(await progress("review_save", decision(draft[0].id), stranger)).toBeNull();
+  expect(await progress("deliverable_submit", { content: "Too early" })).toEqual({ error: "stage_locked" });
+  expect(await progress("review_submit")).toEqual({ error: "review_incomplete" });
+  for (const statement of draft) {
+    expect(await progress("review_save", decision(statement.id))).toEqual({ ok: true });
+  }
+  expect(await progress("review_submit")).toEqual({ ok: true });
+  expect(await progress("review_save", decision(draft[0].id))).toEqual({ error: "review_locked" });
+  expect(await progress("deliverable_save", { content: "Saved draft" })).toEqual({ ok: true });
+  expect(await progress("handover_submit", { written_summary: "Too early" })).toEqual({ error: "stage_locked" });
+  expect(await progress("deliverable_submit", { content: "Final deliverable" })).toEqual({ ok: true });
+  expect(await progress("assessment_claim")).toEqual({ error: "stage_locked" });
+  expect(await progress("handover_submit", { written_summary: "Handover" })).toEqual({ ok: true });
+  const claimAssessment = await progress("assessment_claim");
+  expect(claimAssessment).toMatchObject({ status: "claimed" });
+  expect(await progress("assessment_claim")).toEqual({ status: "running" });
+  expect(await progress("assessment_finish", { lease: key })).toEqual({ error: "assessment_lease_expired" });
+  expect(await progress("assessment_release", { lease: claimAssessment?.lease })).toEqual({ ok: true });
+  const secondClaim = await progress("assessment_claim");
+  expect(await progress("assessment_finish", {
+    lease: secondClaim?.lease, metrics: {}, feedback: {}, trace: [],
+  })).toEqual({ ok: true });
+  expect(await progress("assessment_claim")).toEqual({ status: "completed" });
+  expect(await scalar("select state as value from attempts where id=$1", [attempt.id])).toBe("completed");
+  await db.exec("set role authenticated");
+  try {
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [stranger]);
+    expect((await db.query("select metrics from assessments")).rows).toEqual([]);
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [owner]);
+    expect((await db.query("select metrics from assessments")).rows).toHaveLength(1);
+    await expect(db.query("select private_trace from assessments")).rejects.toThrow("permission denied");
+    await expect(progress("assessment_claim")).rejects.toThrow("permission denied");
   } finally {
     await db.exec("reset role");
   }

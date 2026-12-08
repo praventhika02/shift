@@ -2,7 +2,7 @@
 
 **Work is changing. Be ready for the shift.**
 
-SHIFT helps Singapore students and fresh graduates turn academic learning into practical workplace experiences. Phase 2 adds AI job analysis, coursework ingestion, task matching and a verified workplace challenge to the account and profile foundation.
+SHIFT helps Singapore students and fresh graduates turn academic learning into practical workplace experiences. The Phase 1–3 checkpoint includes the account and profile foundation, evidence-grounded Gemini challenge generation, and the full student journey through reviewed work, written handover, and a downloadable report.
 
 ## Run locally on Windows PowerShell
 
@@ -12,8 +12,8 @@ Use Node 24 LTS (the workspace also ran on Node 26), npm and Python 3.11 with th
 npm.cmd ci
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r apps/api/requirements.txt
-Copy-Item apps/web/.env.example apps/web/.env.local
-Copy-Item apps/api/.env.example apps/api/.env
+if (!(Test-Path apps/web/.env.local)) { Copy-Item apps/web/.env.example apps/web/.env.local }
+if (!(Test-Path apps/api/.env)) { Copy-Item apps/api/.env.example apps/api/.env }
 ```
 
 In an API terminal, starting from the repository root:
@@ -34,12 +34,14 @@ Open `http://localhost:3000` for the live process check and `http://localhost:80
 ## Connect a Supabase project
 
 1. Choose a local or approved development Supabase instance. Set its project URL and publishable key in `apps/web/.env.local` and `apps/api/.env`. Use the same project in both files. Set the backend-only `SHIFT_SUPABASE_SECRET_KEY` to the Supabase secret or legacy service-role key to enable workflow persistence.
-2. Apply both migrations to that instance using [the data model instructions](docs/DATA_MODEL.md).
+2. Apply all three migrations in order to that instance using [the data model instructions](docs/DATA_MODEL.md).
 3. Under **Authentication → URL Configuration**, set the Site URL to `http://localhost:3000` for local web testing. Enable email/password under **Authentication → Providers**. If email confirmation is enabled, edit **Authentication → Email Templates → Confirm signup** to use `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` as the confirmation link.
 4. Restart both processes. Open `/account`, register, confirm the email if enabled, sign in, save a student profile, reload the dashboard, and sign out. A separate account should see its own empty dashboard.
 5. Set `SHIFT_AI_PROVIDER=gemini` and add the Free Tier project key as `SHIFT_GEMINI_API_KEY` in the API environment file. The readiness probe checks both configured model IDs. See [AI provider setup](docs/AI_PROVIDERS.md) for model defaults and the live synthetic smoke test. For backend bearer verification run `GET /api/v1/me` with a Supabase access token in the Authorization header, using a trusted local HTTP client.
 
-After configuration, sign in and open `/dashboard/workflow`. Analyse a posting, process coursework, choose a supported match, generate the brief, and submit independent reasoning to open the draft. See [the AI engine guide](docs/AI_ENGINE.md) for the live evaluation runner.
+After configuration, sign in and open `/dashboard/workflow`. Analyse a posting, process coursework, choose a supported match, generate the brief, and submit independent reasoning to open the draft. Lock the review, submit the deliverable and written handover, and open the resulting report from the dashboard. See [the AI engine guide](docs/AI_ENGINE.md) for the live evaluation runner.
+
+[Phase 3 student journey and database setup](docs/STUDENT_EXPERIENCE.md)
 
 ## Checks
 
@@ -57,6 +59,10 @@ Pop-Location
 ```
 
 Browser checks start the production web build and a local API on ports 3000 and 8000. Stop the development servers first, or set SHIFT_E2E_WEB_PORT and SHIFT_E2E_API_PORT and build with NEXT_PUBLIC_API_BASE_URL pointing to the test API port. For a credential-free run, build with the example web environment. The Python and browser checks use controlled test cases without paid AI requests. Managed Supabase sign-up, confirmation, storage and live AI access are integration checks that require project configuration.
+
+The checkpoint passed 69 pytest, 9 Vitest, and 4 Playwright regression tests. Live Gemini challenges verified in four disciplines in Phase 2. After the Phase 3 migration, the marketing and engineering signed-in workflows both passed, including refresh, fresh sign-in, isolation, and scoped test cleanup.
+
+Written handover and text report downloads are supported. Spoken recording, transcription, and the final visual redesign remain deferred. Gemini Free Tier can return transient errors or rate limits. Feedback is for a simulated exercise.
 
 ## Documentation
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { post, workflow, type Attempt, type Brief, type Candidate, type Citation, type Course,
   type Job, type Selection, type Statement, type Status } from "./client";
@@ -31,8 +32,9 @@ export function Workspace({ owner }: { owner: string }) {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
 
-  function remember(data: Saved) {
+  async function remember(data: Saved) {
     try { sessionStorage.setItem(key, JSON.stringify(data)); } catch { /* optional tab restore */ }
+    await post<Saved>('experience-cursor', data);
   }
 
   function resetChallenge() {
@@ -79,17 +81,22 @@ export function Workspace({ owner }: { owner: string }) {
 
   async function requestChallenge(input: Selection, retry = false) {
     setSelection(input);
-    remember({ job: input.job_id, course: input.coursework_id, selection: input });
+    await remember({ job: input.job_id, course: input.coursework_id, selection: input });
     await handleStatus(await post<Status>(`challenges${retry ? "?retry=true" : ""}`, input));
   }
 
   async function restore() {
-    const raw = sessionStorage.getItem(key);
-    if (!raw) {
-      setMessage("This tab has no saved workflow.");
+    let saved = await workflow<Saved>("experience-cursor").catch((error: unknown) => {
+      const local = sessionStorage.getItem(key);
+      if (!local) throw error;
+      return JSON.parse(local) as Saved;
+    });
+    const local = sessionStorage.getItem(key);
+    if (!saved.job && !saved.course && local) saved = JSON.parse(local) as Saved;
+    if (!saved.job && !saved.course) {
+      setMessage("You have no saved setup yet.");
       return;
     }
-    const saved = JSON.parse(raw) as Saved;
     const [savedJob, savedCourse] = await Promise.all([
       saved.job ? workflow<Job>(`job-analyses/${saved.job}`) : undefined,
       saved.course ? workflow<Course>(`coursework/${saved.course}`) : undefined,
@@ -107,7 +114,7 @@ export function Workspace({ owner }: { owner: string }) {
   return (
     <>
       <button className="text-link" type="button" disabled={!!busy}
-        onClick={() => void run("Restoring saved workflow…", restore)}>Resume this tab’s workflow</button>
+        onClick={() => void run("Restoring saved workflow…", restore)}>Continue saved setup</button>
       <p className="workflow-status" role="status">{busy}</p>
       {message && <p role="alert">{message}</p>}
       <fieldset disabled={!!busy}>
@@ -120,7 +127,7 @@ export function Workspace({ owner }: { owner: string }) {
             });
             resetSources();
             setJob(record);
-            remember({ job: record.id, course: course?.id });
+            await remember({ job: record.id, course: course?.id });
           })}>
             <label>Job posting<textarea name="posting" minLength={30} maxLength={50000} required rows={6} /></label>
             <label>Source URL (optional)<input type="url" name="url" /></label>
@@ -177,7 +184,7 @@ export function Workspace({ owner }: { owner: string }) {
             }
             resetSources();
             setCourse(record);
-            remember({ job: job?.id, course: record.id });
+            await remember({ job: job?.id, course: record.id });
           })}>
             <label>Coursework title<input name="title" maxLength={250} required /></label>
             <label>Upload PDF, DOCX or TXT<input type="file" name="file" accept=".pdf,.docx,.txt" /></label>
@@ -275,6 +282,7 @@ export function Workspace({ owner }: { owner: string }) {
             const result = await workflow<{ statements: Statement[] }>(`attempts/${attempt.id}/draft`);
             setDraft(result.statements);
           })}>Reveal draft</button>}
+          <Link className="text-link" href={`/dashboard/workflow?attempt=${attempt.id}`}>Continue to review</Link>
           {draft && <ol className="workflow-results">{draft.map((item) => (
             <li key={item.id}><h3>{item.section}</h3><p>{item.text}</p><Evidence citations={item.evidence} /></li>
           ))}</ol>}
