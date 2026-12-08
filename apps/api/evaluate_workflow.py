@@ -9,12 +9,14 @@ from uuid import uuid4
 import httpx
 
 from app.core.config import Settings
+from app.services.ai_providers import configured_provider
 
 
 def main() -> None:
     config = Settings()
     token = os.getenv("SHIFT_EVAL_ACCESS_TOKEN")
-    if not (token and config.supabase_url and config.supabase_secret_key and config.openai_api_key):
+    provider = configured_provider(config)
+    if not (token and config.supabase_url and config.supabase_secret_key and provider):
         raise SystemExit("Configure the API .env and set SHIFT_EVAL_ACCESS_TOKEN for a test user.")
     secret = config.supabase_secret_key.get_secret_value()
     database_headers = {"apikey": secret}

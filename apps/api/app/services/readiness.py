@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 import httpx
-from openai import APIError, AsyncOpenAI
 
+from app.services.ai_providers import configured_models, configured_provider
 from app.services.dependencies import Services
 
 DependencyState = Literal["verified", "unconfigured", "unavailable"]
@@ -30,20 +30,21 @@ class Readiness:
             return "unavailable"
         return "verified"
 
-    async def openai(self) -> DependencyState:
+    async def ai(self) -> DependencyState:
         settings = self.services.settings
-        if not settings.openai_api_key:
+        provider = configured_provider(settings)
+        if not provider:
             return "unconfigured"
         try:
-            async with AsyncOpenAI(
-                api_key=settings.openai_api_key.get_secret_value(), timeout=4, max_retries=0
-            ) as client:
-                for model in {settings.openai_model, settings.openai_verifier_model}:
-                    await client.models.retrieve(model)
-        except APIError:
+            available = await asyncio.wait_for(
+                provider.available(set(configured_models(settings))),
+                timeout=9,
+            )
+        except Exception:
+            # Provider details can include response bodies and credentials. Report state only.
             return "unavailable"
-        return "verified"
+        return "verified" if available else "unavailable"
 
     async def check(self) -> dict[str, DependencyState]:
-        supabase, openai = await asyncio.gather(self.supabase(), self.openai())
-        return {"supabase_auth": supabase, "openai_model": openai}
+        supabase, ai = await asyncio.gather(self.supabase(), self.ai())
+        return {"supabase_auth": supabase, "ai_model": ai}

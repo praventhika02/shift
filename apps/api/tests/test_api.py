@@ -29,7 +29,7 @@ def test_readiness_does_not_claim_unconfigured_services(client):
     assert response.status_code == 503
     assert response.json() == {
         "status": "not_ready",
-        "dependencies": {"supabase_auth": "unconfigured", "openai_model": "unconfigured"},
+        "dependencies": {"supabase_auth": "unconfigured", "ai_model": "unconfigured"},
     }
 
 

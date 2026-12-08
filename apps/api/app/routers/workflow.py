@@ -40,7 +40,11 @@ User = Annotated[Identity, Depends(authenticated_identity)]
 
 
 def store(request: Request, user: User) -> WorkflowStore:
-    return WorkflowStore(request.app.state.services, user.id)
+    return WorkflowStore(
+        request.app.state.services,
+        user.id,
+        user_bearer=request.headers["authorization"],
+    )
 
 
 Store = Annotated[WorkflowStore, Depends(store)]
@@ -178,7 +182,8 @@ async def create_challenge(
                 "responsibility": responsibility.responsibility.text,
                 "classification_estimate": responsibility.classification,
                 "student_override": inputs.classification_override,
-                "match": selected.model_dump(mode="json"),
+                "task": selected.potential_task,
+                "deliverable": selected.deliverable,
                 "discipline": job.posted.discipline or profile.get("academic_discipline"),
                 "education_level": job.posted.education_level or profile.get("education_level"),
             },

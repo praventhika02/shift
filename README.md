@@ -37,7 +37,7 @@ Open `http://localhost:3000` for the live process check and `http://localhost:80
 2. Apply both migrations to that instance using [the data model instructions](docs/DATA_MODEL.md).
 3. Under **Authentication → URL Configuration**, set the Site URL to `http://localhost:3000` for local web testing. Enable email/password under **Authentication → Providers**. If email confirmation is enabled, edit **Authentication → Email Templates → Confirm signup** to use `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` as the confirmation link.
 4. Restart both processes. Open `/account`, register, confirm the email if enabled, sign in, save a student profile, reload the dashboard, and sign out. A separate account should see its own empty dashboard.
-5. To enable generation and verifier readiness, set `SHIFT_OPENAI_API_KEY` in the API environment file and restart. Set `SHIFT_OPENAI_MODEL` and `SHIFT_OPENAI_VERIFIER_MODEL` to available models that support Structured Outputs. The readiness probe retrieves metadata for both. For backend bearer verification run `GET /api/v1/me` with a Supabase access token in the Authorization header, using a trusted local HTTP client.
+5. Set `SHIFT_AI_PROVIDER=gemini` and add the Free Tier project key as `SHIFT_GEMINI_API_KEY` in the API environment file. The readiness probe checks both configured model IDs. See [AI provider setup](docs/AI_PROVIDERS.md) for model defaults and the live synthetic smoke test. For backend bearer verification run `GET /api/v1/me` with a Supabase access token in the Authorization header, using a trusted local HTTP client.
 
 After configuration, sign in and open `/dashboard/workflow`. Analyse a posting, process coursework, choose a supported match, generate the brief, and submit independent reasoning to open the draft. See [the AI engine guide](docs/AI_ENGINE.md) for the live evaluation runner.
 
@@ -56,7 +56,7 @@ Push-Location apps/api
 Pop-Location
 ```
 
-Browser checks start the production web build and a local API on ports 3000 and 8000. Stop the development servers first. For a credential-free run, build with the example web environment. The Python and browser checks use controlled test cases without paid AI requests. Managed Supabase sign-up, confirmation, storage and OpenAI access are integration checks that require project configuration.
+Browser checks start the production web build and a local API on ports 3000 and 8000. Stop the development servers first, or set SHIFT_E2E_WEB_PORT and SHIFT_E2E_API_PORT and build with NEXT_PUBLIC_API_BASE_URL pointing to the test API port. For a credential-free run, build with the example web environment. The Python and browser checks use controlled test cases without paid AI requests. Managed Supabase sign-up, confirmation, storage and live AI access are integration checks that require project configuration.
 
 ## Documentation
 

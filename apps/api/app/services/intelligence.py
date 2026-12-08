@@ -20,7 +20,13 @@ from app.schemas.workflow import (
 from app.services.ai import AI
 from app.services.competencies import FRAMEWORK, SKILLS
 from app.services.documents import DOCX, PDF, TXT, segments
-from app.services.evidence import QualityError, verify_references
+from app.services.evidence import (
+    EXCERPT_INSTRUCTIONS,
+    QualityError,
+    bind_excerpts,
+    source_excerpts,
+    verify_references,
+)
 from app.services.workflow_store import WorkflowStore
 
 EXTRACTION_WORKERS = anyio.CapacityLimiter(2)
@@ -39,19 +45,42 @@ def source_segments(text: str, prefix: str = "job") -> list[Segment]:
         ) from None
 
 
-def require_citations(data: dict, sources: list[Segment]) -> None:
-    try:
-        verify_references(data, sources)
-    except QualityError:
-        raise ApiError(
-            422, "unsupported_evidence", "The AI output did not cite verifiable evidence."
-        ) from None
+async def parse_cited(ai: AI, stage: str, instruction: str, payload, schema, sources):
+    excerpts = source_excerpts(sources)
+    if excerpts:
+        payload = {
+            **payload,
+            "sources": [{"id": key, "text": item.quote} for key, item in excerpts.items()],
+        }
+    for attempt in range(2):
+        suffix = (
+            " Copy each quotation directly from its cited segment, without paraphrasing, "
+            "normalising numbers, or joining separate excerpts. Include all required fields."
+            if attempt
+            else ""
+        )
+        try:
+            output = await ai.parse(
+                stage, instruction + EXCERPT_INSTRUCTIONS + suffix, payload, schema
+            )
+        except ApiError as exc:
+            if exc.code != "ai_incomplete" or attempt:
+                raise
+            continue
+        try:
+            resolved = bind_excerpts(output.model_dump(), excerpts)
+            verify_references(resolved, sources)
+            return schema.model_validate(resolved)
+        except QualityError as exc:
+            ai.events.append({"evidence_stage": stage, "evidence_rejection": str(exc)})
+    raise ApiError(422, "unsupported_evidence", "The AI output did not cite verifiable evidence.")
 
 
 async def analyse_job(store: WorkflowStore, ai: AI, inputs: JobInput) -> JobRecord:
     source = source_segments(inputs.posting_text)
     profile = await store.profile()
-    output = await ai.parse(
+    output = await parse_cited(
+        ai,
         "job_analysis",
         "Extract stated facts separately from classification estimates and industry inference. "
         "Use null when the title or company name is not explicit in the posting. Use empty lists "
@@ -69,8 +98,8 @@ async def analyse_job(store: WorkflowStore, ai: AI, inputs: JobInput) -> JobReco
             "organisation_hint": inputs.organisation,
         },
         JobExtraction,
+        source,
     )
-    require_citations(output.model_dump(), source)
     known = {skill for group in SKILLS.values() for skill in group}
     if any(set(item.competencies) - known for item in output.responsibilities):
         raise ApiError(
@@ -137,15 +166,16 @@ async def ingest(
     if existing:
         return CourseworkRecord(id=existing["id"], **existing["extraction"])
     source = await extract_document(raw, media)
-    context = await ai.parse(
+    context = await parse_cited(
+        ai,
         "coursework_context",
         "Describe the actual coursework. Cite every observation, method, assumption, stated "
         "limitation and transferable idea. Use empty arrays or null where information is absent. "
         "Preserve values, denominators and units in quantitative observations.",
         {"sources": [item.model_dump() for item in source]},
         AcademicContext,
+        source,
     )
-    require_citations(context.model_dump(), source)
     data = {
         "title": title,
         "content_hash": digest,
@@ -196,7 +226,8 @@ async def match(store: WorkflowStore, ai: AI, job: JobRecord, course: Coursework
     row = await store.find("coursework_matches", "candidates", **filters)
     if row:
         return Matches.model_validate(row["candidates"])
-    output = await ai.parse(
+    output = await parse_cited(
+        ai,
         "matching",
         "Evaluate each responsibility once. Use strong only when the academic evidence transfers "
         "directly, partial when a self-contained task is still plausible with stated limitations, "
@@ -213,8 +244,8 @@ async def match(store: WorkflowStore, ai: AI, job: JobRecord, course: Coursework
             "sources": [item.model_dump() for item in course.segments],
         },
         Matches,
+        course.segments,
     )
-    require_citations(output.model_dump(), course.segments)
     by_id = {item.responsibility_id for item in output.candidates}
     if len(output.candidates) != len(by_id) or by_id != set(job.responsibility_ids):
         raise ApiError(422, "invalid_matches", "The matching results could not be verified.")

@@ -4,7 +4,7 @@
 | --- | --- |
 | GET /health | HTTP 200 with process status and service name. |
 | GET /api/v1/health | Versioned equivalent of process health. |
-| GET /api/v1/readiness | HTTP 200 when Supabase Auth settings and generation and verifier OpenAI model metadata are verified. Otherwise HTTP 503 with per-dependency states of verified, unconfigured or unavailable. This probes Auth and model metadata only. |
+| GET /api/v1/readiness | HTTP 200 when Supabase Auth settings and generation and verifier model metadata for the selected provider (`ai_model`) are verified. Otherwise HTTP 503 with per-dependency states of verified, unconfigured or unavailable. This probes Auth and model metadata only. |
 | GET /api/v1/me | HTTP 200 with the verified user UUID and email. A missing or invalid bearer token yields HTTP 401. Unconfigured or unavailable verification yields HTTP 503. |
 
 FastAPI serves interactive documentation at `/docs` and OpenAPI JSON at `/openapi.json`. Application errors use `{"error":{"code":"…","message":"…","request_id":"…"}}`. A response header also carries the request ID.

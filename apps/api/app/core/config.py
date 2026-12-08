@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     supabase_url: HttpUrl | None = None
     supabase_publishable_key: SecretStr | None = None
     supabase_secret_key: SecretStr | None = None
+    ai_provider: Literal["gemini", "openai"] = "gemini"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
+    gemini_verifier_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
     openai_api_key: SecretStr | None = None
     openai_model: str = Field(default="gpt-4.1-mini", min_length=1)
     openai_verifier_model: str = Field(default="gpt-4.1", min_length=1)
@@ -28,6 +32,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "supabase_url", "supabase_publishable_key", "supabase_secret_key", "openai_api_key",
+        "gemini_api_key",
         mode="before",
     )
     @classmethod

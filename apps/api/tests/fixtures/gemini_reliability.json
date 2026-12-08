@@ -1,0 +1,22 @@
+[
+  {
+    "discipline": "Applied AI and data analytics",
+    "job": "Junior Analytics Intern at Example Insights. Summarise model evaluation findings in a brief for the analytics lead, including subgroup performance and dataset limitations.",
+    "course": "A course team evaluated a synthetic support-ticket classifier. The fixed held-out set contained 100 tickets. The model correctly classified 82 tickets and the rules baseline correctly classified 70 tickets. The billing subset contained 20 tickets, of which 12 were classified correctly by the model. No production labels were inspected. The validation used one semester of synthetic cases and did not measure model drift, real-user impacts or performance after deployment."
+  },
+  {
+    "discipline": "Business and marketing",
+    "job": "Marketing Intern at Example Studio. Summarise campaign survey preferences and evidence limitations for the marketing lead in a one-page findings brief.",
+    "course": "A classroom survey recorded 60 responses. 24 respondents selected email, 12 selected print, and 24 selected neither. Participants were volunteers from one class. The survey recorded stated channel preference, not purchases or conversion. The class only viewed mock campaigns and no customer campaign ran. Responses were collected once, so the exercise did not measure changes over time."
+  },
+  {
+    "discipline": "Engineering",
+    "job": "Junior Design Assistant at Example Design. Summarise prototype comparison findings, test scope and evidence gaps in an internal design review note.",
+    "course": "The class compared two non-load-bearing desktop prototypes in three trials each. The acrylic prototype had a mean deflection of 5 mm and the plywood prototype had a mean deflection of 3 mm under the same bench conditions. Both had a nominal span of 200 mm. No measurement exceeded the 9 mm bench comparison threshold. No fatigue, weather exposure or full-scale test was performed. The bench comparison was educational and did not certify safety or material suitability."
+  },
+  {
+    "discipline": "Life sciences",
+    "job": "Research Intern at Example Learning Lab. Prepare a findings summary for the teaching research lead, preserving study design and sampling limitations.",
+    "course": "An educational study reviewed 30 archived image records. Eighteen records had label A and 12 had label B. Six label A records and four label B records met the predefined visual scoring criterion. The records were selected by convenience from an existing teaching collection. The study was observational and did not assign exposure. The labels were classroom categories, not diagnoses. No clinical recommendation was made."
+  }
+]

@@ -8,9 +8,10 @@ from app.services.dependencies import Services
 
 
 class WorkflowStore:
-    def __init__(self, services: Services, owner: UUID):
+    def __init__(self, services: Services, owner: UUID, *, user_bearer: str):
         self.services = services
         self.owner = str(owner)
+        self.user_bearer = user_bearer
         key = services.settings.supabase_secret_key
         if not key:
             raise ApiError(
@@ -54,6 +55,10 @@ class WorkflowStore:
         rows = await self.request(
             "GET",
             "rest/v1/profiles",
+            headers={
+                "apikey": self.services.settings.supabase_publishable_key.get_secret_value(),
+                "Authorization": self.user_bearer,
+            },
             params={
                 "id": f"eq.{self.owner}",
                 "select": "academic_discipline,education_level",

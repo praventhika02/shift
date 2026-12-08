@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.errors import ApiError
-from app.schemas.generation import ErrorBatch, ErrorProposal, GroundedDraft, Verification
+from app.schemas.generation import ChallengeCandidate, ErrorProposal, Verification
 from app.schemas.workflow import DraftResult, ResponsibilityEstimate, Segment
 from app.services.challenge import generate, verify_calculation
 from app.services.evidence import QualityError
@@ -55,7 +55,7 @@ class FixtureAI:
 
     async def parse(self, stage, instruction, payload, schema, *, verifier=False):
         self.calls.append(stage)
-        if schema is GroundedDraft:
+        if schema is ChallengeCandidate:
             statements = [
                 "40% chose email.",
                 "60 answered.",
@@ -63,30 +63,31 @@ class FixtureAI:
                 "The figures concern survey respondents.",
                 "Email was a survey option.",
             ]
-            return GroundedDraft(
-                brief=BRIEF,
-                statements=[
-                    {"section": "Results", "text": item, "evidence": [CITE]} for item in statements
-                ],
-            )
-        if schema is ErrorBatch:
-            first = FIRST_ERROR.copy()
+            first = {
+                name: FIRST_ERROR[name]
+                for name in ("category", "replacement", "explanation", "calculation")
+            }
+            first["position"] = 1
             second = {
-                "statement_id": IDS[1],
-                "category": "contradiction",
+                "position": 1 if self.defect == "duplicate" else 2,
+                "category": "numerical" if self.defect == "discard" else "contradiction",
                 "replacement": "70 answered.",
-                "evidence": [CITE],
                 "explanation": "The sample is 60.",
-                "expected_correction": "60 answered.",
-                "alternatives": [],
                 "calculation": None,
             }
-            if self.defect == "duplicate":
-                second["statement_id"] = IDS[0]
-            if self.defect == "citation":
-                first["evidence"] = [{"segment_id": "missing", "quote": QUOTE}]
-            return ErrorBatch(errors=[first, second])
+            citation = (
+                {"segment_id": "missing", "quote": QUOTE} if self.defect == "citation" else CITE
+            )
+            return ChallengeCandidate(
+                brief=BRIEF,
+                statements=[
+                    {"section": "Results", "text": item, "evidence": [citation]}
+                    for item in statements
+                ],
+                mutations=[] if self.defect == "empty" else [first, second],
+            )
         assert verifier and schema is Verification
+        altered = 1 if self.defect == "discard" else 2
         return Verification(
             errors=[
                 {
@@ -95,9 +96,9 @@ class FixtureAI:
                     "evidence_supports_correction": True,
                     "unambiguous": self.defect != "ambiguous",
                 }
-                for key in IDS[:2]
+                for key in IDS[:altered]
             ],
-            valid_statement_ids=IDS[2:],
+            valid_statement_ids=IDS[altered:],
             unsupported_statement_ids=IDS[3:4] if self.defect == "unsupported" else [],
             achievable=True,
             coherent=True,
@@ -109,6 +110,7 @@ class FixtureAI:
 def test_valid_challenge_keeps_originals_and_answer_key_private():
     ai = FixtureAI()
     _, draft, key = anyio.run(generate, ai, CHALLENGE, {}, SOURCE)
+    assert ai.calls == ["grounding", "verification"]
     assert len(draft) == 5 and len(key["errors"]) == 2
     assert draft[0]["text"] == "50% chose email."
     assert key["grounded_draft"][0]["text"] == "40% chose email."
@@ -118,7 +120,15 @@ def test_valid_challenge_keeps_originals_and_answer_key_private():
         DraftResult(statements=[{**draft[0], "expected_correction": "Private"}, *draft[1:]])
 
 
-@pytest.mark.parametrize("defect", ["duplicate", "citation", "ambiguous", "unsupported"])
+def test_invalid_mutation_is_discarded_without_altering_the_clean_statement():
+    ai = FixtureAI("discard")
+    _, draft, key = anyio.run(generate, ai, CHALLENGE, {}, SOURCE)
+    assert len(key["errors"]) == 1
+    assert draft[1]["text"] == "60 answered."
+    assert ai.events[-1]["discarded"] == [{"position": 2, "reason": "missing_calculation"}]
+
+
+@pytest.mark.parametrize("defect", ["duplicate", "citation", "ambiguous", "unsupported", "empty"])
 def test_fails_closed_after_two_generation_rounds(defect):
     ai = FixtureAI(defect)
     with pytest.raises(ApiError, match="422") as error:

@@ -6,6 +6,19 @@ from pydantic import Field
 from app.schemas.public import Contract, LongText, ShortText
 from app.schemas.workflow import Brief, Citation, Statement
 
+ErrorCategory = Literal[
+    "generalisation",
+    "numerical",
+    "contradiction",
+    "unit_conversion",
+    "causation",
+    "constraint",
+    "limitation",
+    "certainty",
+    "comparison",
+    "omission",
+]
+
 
 class GroundedDraft(Contract):
     brief: Brief
@@ -20,30 +33,27 @@ class Calculation(Contract):
     wrong_value: str
 
 
+class Mutation(Contract):
+    position: int
+    category: ErrorCategory
+    replacement: LongText
+    explanation: LongText
+    calculation: Calculation | None
+
+
+class ChallengeCandidate(GroundedDraft):
+    mutations: list[Mutation] = Field(max_length=4)
+
+
 class ErrorProposal(Contract):
     statement_id: UUID
-    category: Literal[
-        "generalisation",
-        "numerical",
-        "contradiction",
-        "unit_conversion",
-        "causation",
-        "constraint",
-        "limitation",
-        "certainty",
-        "comparison",
-        "omission",
-    ]
+    category: ErrorCategory
     replacement: LongText
     evidence: list[Citation] = Field(min_length=1, max_length=4)
     explanation: LongText
     expected_correction: LongText
     alternatives: list[ShortText] = Field(max_length=4)
     calculation: Calculation | None
-
-
-class ErrorBatch(Contract):
-    errors: list[ErrorProposal] = Field(max_length=4)
 
 
 class ErrorVerdict(Contract):
