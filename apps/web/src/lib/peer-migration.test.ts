@@ -104,6 +104,10 @@ it("limits portfolio access to an expiring capability and interview history to i
   expect(await portfolio(b,"share",input)).toEqual({error:"not_found"});
   const link=await portfolio(a,"share",input);
   expect(await portfolio(c,"open",{digest})).toEqual({sections:input.sections});
+  expect(await portfolio(c,"open",{digest:"f".repeat(64)})).toEqual({error:"not_found"});
+  const expired=await portfolio(a,"share",{...input,digest:"e".repeat(64)});
+  await db.query("update peer_portfolio_links set expires_at=now()-interval '1 second' where id=$1",[expired.id]);
+  expect(await portfolio(c,"open",{digest:"e".repeat(64)})).toEqual({error:"not_found"});
   expect(await portfolio(c,"revoke",{id:link.id})).toEqual({error:"not_found"});
   expect(await portfolio(a,"revoke",{id:link.id})).toEqual({ok:true});
   expect(await portfolio(c,"open",{digest})).toEqual({error:"not_found"});

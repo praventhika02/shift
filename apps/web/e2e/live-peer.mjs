@@ -84,12 +84,12 @@ async function checkpoint(name, action) {
       console.error("Checkpoint paused:",name,message);
       const control=join(captures,"resume.txt");
       await writeFile(control,"paused");
-      for(let i=0;i<120;i++){
+      for(let i=0;i<450;i++){
         await new Promise(resolve=>setTimeout(resolve,2000));
         const command=(await readFile(control,"utf8")).trim();
         if(command==="stop")throw error;
         if(command==="retry")break;
-        if(i===119)throw error;
+        if(i===449)throw error;
       }
     }
   }
@@ -165,7 +165,21 @@ try{
   assert.equal(await pre.getByLabel("Email",{exact:true}).count(),1);
   assert.equal(await pre.locator("form").getByRole("button",{name:"Sign in",exact:true}).count(),1);
   await pre.close();
-  if(process.env.SHIFT_PEER_LIVE==="preflight"){console.log("Read-only browser selectors, managed schema and readiness passed.");process.exit(0);}
+  if(process.env.SHIFT_PEER_LIVE==="preflight"){
+    if(captures&&process.env.SHIFT_PEER_RESUME==="yes"){
+      let attempts=0;
+      const timer=setTimeout(()=>void writeFile(join(captures,"resume.txt"),"retry"),500);
+      try {
+        await checkpoint("synthetic checkpoint recovery",async ()=>{
+          if(++attempts===1)throw new Error("Synthetic recoverable failure");
+        });
+        assert.equal(attempts,2);
+      } finally {clearTimeout(timer);}
+    }
+    console.log("Read-only browser selectors, managed schema and readiness passed.");
+    await browser.close();
+    process.exit(0);
+  }
   point="synthetic account provisioning";
   const aUser=await account(), bUser=await account(), cUser=await account();
   const [a,b,c]=await Promise.all([session(aUser),session(bUser),session(cUser)]);
@@ -226,6 +240,7 @@ try{
   assert(artefact.ok&&/120 units/.test(await artefact.text()));
   await screen(a,"exchanges",friend.id,"aisha-exchange");
 
+  const portfolioChecks=[];
   point="Gemini feedback-grounded task generation";
   for(const [page,label,work] of [
     [a,"aisha","Order 80 units if demand stays near 120 and carrying cost outweighs the value of a buffer. Consider 100 units when the cost of a shortage is greater. Check forecast error and holding cost before deciding."],
@@ -305,6 +320,22 @@ try{
     assert.equal((await readFile(await download.path())).subarray(0,5).toString(),"%PDF-");
     if(captures)await download.saveAs(join(captures,label+"-growth-report.pdf"));
     });
+    portfolioChecks.push({page,label,taskRef});
+    await checkpoint(label+" reauthenticate",async ()=>{
+    if (!page.url().includes("/account")) {
+      await page.locator(".profile-menu summary").click();
+    await page.getByRole("button",{name:"Sign out"}).click();
+      await page.waitForURL("**/account");
+    }
+    await signIn(page,page===a?aUser:bUser);
+    });
+    await screen(page,"reports",friend.id,label+"-restored-report");
+    await page.getByRole("button",{name:"Download PDF"}).waitFor();
+    console.log(label+" submitted a revision, rehearsed audio, received written coaching and reopened the PDF report after sign-in.");
+  }
+  const sharingFailures=[];
+  for(const {page,label,taskRef} of portfolioChecks){
+    try {
     if(portfolioReady){
       const share=await expectOk(page,"share-report",taskRef);
       const publicBrowser=await browser.newContext({viewport:{width:1440,height:900}});
@@ -325,18 +356,12 @@ try{
       });
       await publicBrowser.close();
     }
-    await checkpoint(label+" reauthenticate",async ()=>{
-    if (!page.url().includes("/account")) {
-      await page.locator(".profile-menu summary").click();
-    await page.getByRole("button",{name:"Sign out"}).click();
-      await page.waitForURL("**/account");
+    } catch(error) {
+      sharingFailures.push(label);
+      console.error(label+" share verification failed:",String(error.message).split(/\r?\n/)[0]);
     }
-    await signIn(page,page===a?aUser:bUser);
-    });
-    await screen(page,"reports",friend.id,label+"-restored-report");
-    await page.getByRole("button",{name:"Download PDF"}).waitFor();
-    console.log(label+" submitted a revision, rehearsed audio, received written coaching and reopened the PDF report after sign-in.");
   }
+  assert.deepEqual(sharingFailures,[]);
 }catch(error){
   console.error(point,error instanceof assert.AssertionError?error.message:(error.message??error.name).split(/\r?\n/).slice(0,6).join(" "));
   process.exitCode=1;

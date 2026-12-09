@@ -59,11 +59,17 @@ and set them using the host's secret settings. Set Supabase Auth Site URL to the
 frontend HTTPS origin and allow the exact /auth/confirm callback. Keep the local
 callback in development only. Verify the configured email template reaches that
 route and confirm sign-up and sign-out before opening registration.
+The Confirm signup email template should link to
+{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email.
+The callback expects type=email and verifies the token hash before starting a session.
 [Supabase redirect configuration](https://supabase.com/docs/guides/auth/redirect-urls)
 
-Pitch upload uses WAV audio. The application records up to 120 seconds and
-transcribes audio between 1 and 125 seconds. Check a full-length recording and a
-near-limit accepted file on the deployed proxy. Provider quotas depend on model
+Pitch Studio encodes signed-in recordings as mono 16 kHz, 16-bit PCM WAV.
+At 120 seconds the file is approximately 3,840,044 bytes, below the 4 MiB API
+pilot limit. The workspace proxy forwards raw audio without base64 or multipart
+overhead. The transcription endpoint accepts 1 to 125 seconds. Files encoded
+outside Pitch Studio may exceed the cap at the same duration. Verify a
+full-length recording and a near-limit accepted file on the deployed proxy. Provider quotas depend on model
 and project. Inspect requests per minute, tokens per minute and daily limits in
 AI Studio. A daily quota error stops the call. Short retry hints and transient
 service errors use bounded retry behavior. Add host-level abuse limits before
@@ -71,8 +77,11 @@ open registration and monitor spend, storage, quota and 429/503/504 rates.
 
 ## Build, release and rollback
 
-From the monorepo root, run npm ci, then npm run build -w @shift/web using the
-production frontend environment. Start with npm run start -w @shift/web.
+On Vercel, use apps/web as Root Directory, select the Next.js framework preset,
+and allow source files outside the root directory so the workspace lockfile is
+available. Use npm ci for installation and npm run build for the build command.
+For a local production build, run npm ci, then npm run build -w @shift/web from the
+monorepo root. For self-hosting start with npm run start -w @shift/web.
 For FastAPI, use apps/api as the service root, install with
 python -m pip install -r requirements.txt and start with
 uvicorn app.main:create_app --factory --host 0.0.0.0 --port "$PORT" --no-access-log.

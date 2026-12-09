@@ -37,9 +37,11 @@ export function PortfolioViewer() {
         if (!active.signal.aborted) history.replaceState(null,"",location.pathname);
       });
     }
-    openLink();
+    let mounted=true;
+    queueMicrotask(()=>{if(mounted)openLink();});
     window.addEventListener("hashchange",openLink);
     return ()=>{
+      mounted=false;
       request?.abort();
       window.removeEventListener("hashchange",openLink);
     };
