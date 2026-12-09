@@ -2,8 +2,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Character } from "@/components/character";
+import { Discovery, useDiscovery } from "./discovery";
+import { ProfileWizard } from "./profile-wizard";
 import { Artefacts, saveArtefact } from "./artefacts";
 import { InterviewPractice, ReportSharing } from "./portfolio";
 import { monoWav } from "./wav";
@@ -27,8 +29,6 @@ type Exchange = { id:string; anonymous:boolean; peer_name:string|null; my_projec
 type Act = (route:string,body?:object)=>Promise<unknown>;
 const projectFields = [["description","Project summary"],["problem","Problem addressed"],["contribution","Your contribution"],
   ["methods","Tools and methods"],["output","Existing output or public link"],["goals","What you want to practise"],["feedback_on","What you want feedback on"]] as const;
-const profileFields = [["display_name","Display name"],["discipline","Discipline"],["institution","Institution"],
-  ["year","Year of study"],["interests","Career interests"]] as const;
 const stages:Fields = {overview:"Learning workspace",projects:"My projects",connect:"Connections",exchanges:"My exchanges",
   tasks:"Practical tasks",pitch:"Pitch Studio",reports:"Growth reports",profile:"Learning profile"};
 const noSubscribe=()=>()=>{};
@@ -36,22 +36,41 @@ const serverInvite=()=>"";
 const browserInvite=()=>sessionStorage.getItem("shift-peer-invite")??"";
 function fields(event:FormEvent<HTMLFormElement>) {event.preventDefault();return new FormData(event.currentTarget);}
 const get=(form:FormData,key:string)=>String(form.get(key)??"").trim();
-const split=(form:FormData,key:string)=>get(form,key).split(",").map(item=>item.trim()).filter(Boolean);
+const journey:Fields={profile:"Discover · Set up your learning profile",projects:"Discover · Bring a project",
+  connect:"Connect · Find a partner",exchanges:"Exchange · Learn from each other",tasks:"Apply · Make an independent decision",
+  pitch:"Pitch · Explain your work",reports:"Demonstrate · Review your progress"};
 
-function ProfileForm({profile,act}:{profile:Profile|null;act:Act}) {
-  return <form className="panel" onSubmit={event=>{
-    const f=fields(event);
-    void act("profile",{...Object.fromEntries(profileFields.map(([key])=>[key,get(f,key)])),
-      skills:split(f,"skills"),offers:split(f,"offers"),goals:split(f,"goals"),visibility:get(f,"visibility")});
+function ProjectSharePreview({selected,onSave,children}:{selected?:Project;onSave:(event:FormEvent<HTMLFormElement>)=>void;children:React.ReactNode}) {
+  const [preview,setPreview]=useState({title:selected?.data.title??"",fields:selected?.data.share_fields??[],values:(selected?.data??{}) as Partial<Fields>});
+  return <form onSubmit={onSave} onChange={event=>{
+    const form=new FormData(event.currentTarget);
+    setPreview({title:get(form,"title"),fields:form.getAll("share").map(String),values:Object.fromEntries(projectFields.map(([key])=>[key,get(form,key)]))});
   }}>
-    {profileFields.map(([key,label])=><label key={key}>{label}<input name={key} defaultValue={profile?.[key]}
-      maxLength={key==="year"?80:key==="interests"?400:160} required={key==="display_name"||key==="discipline"}/></label>)}
-    {([["skills","Existing skills"],["offers","Skills you can share"],["goals","Skills you want to practise"]] as const).map(([key,label])=>
-      <label key={key}>{label}<input name={key} defaultValue={profile?.[key].join(", ")} placeholder="Separate skills with commas"/></label>)}
-    <label>Friend exchange identity<select name="visibility" defaultValue={profile?.visibility??"pseudonym"}>
-      <option value="pseudonym">Pseudonym</option><option value="name">My display name</option></select></label>
-    <button className="button">Save profile</button>
+    {children}
+    <details><summary>Preview what your exchange partner will see</summary>
+      <p><strong>{preview.title||"Your project title"}</strong></p>
+      <dl>{projectFields.filter(([key])=>preview.fields.includes(key)&&preview.values[key]).map(([key,label])=><div key={key}><dt>{label}</dt><dd className="whitespace-pre-wrap">{preview.values[key]}</dd></div>)}</dl>
+      <p>This is what a connected partner could see after consent. Discovery previews are approved separately in Connections.</p>
+    </details>
   </form>;
+}
+
+function NextActions({owner,exchanges}:{owner:string;exchanges:Connection[]}) {
+  const discovery=useDiscovery(owner);
+  const incoming=discovery.data?.requests.filter(item=>item.incoming&&item.status==="pending").length;
+  return <section className="peer-section">
+    <h2>What’s next</h2>
+    <div className="peer-next">
+      <Link href="/dashboard?view=connect"><strong>Find a learning partner</strong>
+        <span>{incoming ? incoming+" incoming connection "+(incoming===1?"request":"requests") : "Explore projects, match anonymously or invite a friend."}</span></Link>
+      {exchanges.length>0&&<>
+        <Link href="/dashboard?view=exchanges"><strong>Continue your exchanges</strong>
+          <span>{exchanges.reduce((sum,entry)=>sum+entry.unread,0)} unread messages across your exchanges</span></Link>
+        <Link href="/dashboard?view=tasks"><strong>Open practical tasks</strong><span>Turn received feedback into professional work.</span></Link>
+        <Link href="/dashboard?view=reports"><strong>Find your Growth Reports</strong><span>Revisit your submitted work and feedback.</span></Link>
+      </>}
+    </div>
+  </section>;
 }
 
 function Projects({projects,act}:{projects:Project[];act:Act}) {
@@ -60,15 +79,16 @@ function Projects({projects,act}:{projects:Project[];act:Act}) {
   return <section className="panel">
     <label>Project<select value={id} onChange={e=>setId(e.target.value)}><option value="">New project</option>
       {projects.map(p=><option key={p.id} value={p.id}>{p.data.title}</option>)}</select></label>
-    <form key={id} onSubmit={event=>{
+    <ProjectSharePreview key={id} selected={selected} onSave={event=>{
       const f=fields(event);
       void act("project",{id:id||null,title:get(f,"title"),...Object.fromEntries(projectFields.map(([key])=>[key,get(f,key)])),
         share_fields:f.getAll("share"),consent:f.has("consent")}).then(result=>{
           if(result && typeof result==="object" && "id" in result)setId(String(result.id));
         });
     }}>
-      <label>Project title<input name="title" required maxLength={160} defaultValue={selected?.data.title}/></label>
-      <label>Project summary<textarea name="description" rows={3} required maxLength={8000}
+      <label>Project title<input name="title" required maxLength={160} placeholder="Example: Campus food waste audit" defaultValue={selected?.data.title}/></label>
+      <p>Start with a title and a short summary. Add details if they will help your partner ask a better question.</p>
+      <label>Project summary<textarea name="description" rows={3} required maxLength={8000} placeholder="What did you make or investigate? What decision could a partner help you think through?"
         defaultValue={selected?.data.description}/></label>
       <details><summary>Add project details for your partner</summary>
         {projectFields.slice(1).map(([key,label])=><label key={key}>{label}<textarea name={key} rows={2}
@@ -80,26 +100,28 @@ function Projects({projects,act}:{projects:Project[];act:Act}) {
           defaultChecked={selected?.data.share_fields?.includes(key)}/>{label}</label>)}
         <label><input type="checkbox" name="consent" defaultChecked={selected?.data.consent}/>I have permission to share these details</label>
       </fieldset><button className="button">Save project</button>
-    </form>
+    </ProjectSharePreview>
     {selected&&<Artefacts kind="project" subject={selected.id} editable/>}
   </section>;
 }
 
-function Connect({data,act}:{data:Overview;act:Act}) {
+function Connect({owner,data,act}:{owner:string;data:Overview;act:Act}) {
   const router=useRouter();
   const invite=useSyncExternalStore(noSubscribe,browserInvite,serverInvite);
   const [id,setId]=useState("");
   const [pace,setPace]=useState("flexible");
   const [link,setLink]=useState("");
   const share=data.projects.filter(p=>p.shared.title);
-  const project_id=id||share[0]?.id;
+  const selected=share.find(project=>project.id===id)??share[0];
+  const project_id=selected?.id;
   return <section className="panel">
     {share.length?<label>Project to share<select value={project_id} onChange={e=>setId(e.target.value)}>
       {share.map(p=><option key={p.id} value={p.id}>{p.data.title}</option>)}</select></label>:
-      <p><Link href="/dashboard?view=projects">Choose what to share in My Projects first.</Link></p>}
+      <p><Link className="text-link" href="/dashboard?view=projects">Prepare a project to share</Link> before you connect.</p>}
     {invite&&<div className="notice"><p>Accepting shares your selected project fields with the student who invited you.</p>
       <button className="button" disabled={!project_id} onClick={()=>void act("join",{project_id,token:invite}).then(result=>{
         if(result){sessionStorage.removeItem("shift-peer-invite");router.push("/dashboard?view=exchanges");}})}>Accept invitation</button></div>}
+    <Discovery owner={owner} canName={data.profile?.visibility==="name"} project={selected&&{id:selected.id,title:selected.data.title}}/>
     <div className="dashboard-grid">
       <article className="panel"><h2>Invite a friend</h2><p>Your friend signs in and chooses what they want to share.</p>
         <button className="button" disabled={!project_id} onClick={()=>void act("invite",{project_id}).then(result=>{
@@ -299,26 +321,33 @@ export function PeerWorkspace({owner}:{owner:string}) {
     onSuccess:async()=>{await Promise.all([cache.invalidateQueries({queryKey:["peer-overview",owner]}),
       cache.invalidateQueries({queryKey:["peer-exchange",owner]})]);},
   });
-  const act:Act=async(route,body)=>{try{return await action.mutateAsync({route,body});}catch{return null;}};
+  const saving=useRef(false);
+  const act:Act=async(route,body)=>{
+    if(saving.current)return null;
+    saving.current=true;
+    try{return await action.mutateAsync({route,body});}
+    catch{return null;}
+    finally{saving.current=false;}
+  };
   if(query.error)return <div role="alert" className="notice">{query.error.message} <button className="button button--secondary"
     onClick={()=>void query.refetch()}>Retry workspace</button></div>;
   if(!query.data)return <p role="status">Opening your workspace…</p>;
   const data=query.data;
   const active=data.exchanges.filter(e=>e.status==="active");
   return <>
-    <header className="app-page-header"><p className="eyebrow">Discover → Demonstrate</p><h1>{stages[view]??stages.overview}</h1></header>
+    <header className="app-page-header"><p className="eyebrow">{journey[view]??"Learning workspace"}</p><h1>{stages[view]??stages.overview}</h1></header>
     {action.error&&<p role="alert" className="notice">{action.error.message}</p>}
     {action.isPending&&<p role="status">Working…</p>}{action.isSuccess&&<p role="status">Saved.</p>}
     <fieldset className="peer-pages" disabled={action.isPending}>
-      {view==="profile"?<ProfileForm profile={data.profile} act={act}/>:
+      {view==="profile"?<ProfileWizard profile={data.profile} save={payload=>act("profile",payload)}/>:
        view==="projects"?<Projects projects={data.projects} act={act}/>:
-       view==="connect"?<Connect data={data} act={act}/>:
+       view==="connect"?<Connect owner={owner} data={data} act={act}/>:
        ["exchanges","tasks","pitch","reports"].includes(view)?
          id?<ExchangeView id={id} owner={owner} view={view} act={act}/>:
            active.length?<div className="peer-flow">{active.map((e,i)=><Link key={e.id} className="button button--secondary"
              href={"/dashboard?view="+view+"&exchange="+e.id}>{e.anonymous?"Anonymous exchange ":"Friend exchange "}{i+1}{e.unread>0&&" · "+e.unread+" unread"}</Link>)}</div>:
              <p>No active exchanges yet. <Link href="/dashboard?view=connect">Find a partner</Link></p>:
-        <section className="activity-theatre">
+        <><section className="activity-theatre">
           <div className="activity-conversation"><Character role="mentor" state="welcome"/><div className="activity-dialogue">
             <h2>{data.profile?.display_name?"Welcome, "+data.profile.display_name:"Bring what you know"}</h2>
             <p>Share a project, exchange perspectives, and turn a peer’s feedback into something new you can do.</p>
@@ -327,7 +356,7 @@ export function PeerWorkspace({owner}:{owner:string}) {
             {!data.profile?"Set learning goals":!data.projects.length?"Add a project":active.length?"Open exchanges":"Find a partner"}</Link>
             <p>{data.projects.length} projects · {active.length} active exchanges · {data.exchanges.reduce((sum,item)=>sum+item.unread,0)} unread messages</p>
           </div>
-        </section>}
+        </section><NextActions owner={owner} exchanges={active}/></>}
     </fieldset>
   </>;
 }

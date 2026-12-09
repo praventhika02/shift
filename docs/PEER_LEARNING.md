@@ -48,7 +48,8 @@ $env:SHIFT_AI_PROVIDER = "gemini"
 In a separate terminal from the repository root:
 
 ```powershell
-npm.cmd run dev -- --port 3000
+npm.cmd run dev
+# To set the port explicitly: npm.cmd run dev -- --port 3000
 ```
 
 Open http://localhost:3000. Create your learning profile and project, select the

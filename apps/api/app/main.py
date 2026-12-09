@@ -11,7 +11,16 @@ from starlette.middleware.cors import CORSMiddleware
 from app.core.config import Settings
 from app.core.errors import error_response, register_error_handlers
 from app.core.request_limits import WorkflowRequestLimit
-from app.routers import account, experience, peer, peer_assets, peer_portfolio, system, workflow
+from app.routers import (
+    account,
+    experience,
+    peer,
+    peer_assets,
+    peer_discovery,
+    peer_portfolio,
+    system,
+    workflow,
+)
 from app.services.dependencies import Services
 
 logger = logging.getLogger("uvicorn.error.shift")
@@ -69,4 +78,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(peer.router, prefix="/api/v1")
     api.include_router(peer_assets.router, prefix="/api/v1")
     api.include_router(peer_portfolio.router, prefix="/api/v1")
+    api.include_router(peer_discovery.router, prefix="/api/v1")
     return api

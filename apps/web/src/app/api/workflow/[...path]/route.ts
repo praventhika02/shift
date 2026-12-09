@@ -4,8 +4,8 @@ import { supabaseServer } from "@/lib/supabase";
 
 const uuid = "[0-9a-fA-F-]{36}";
 const allowed = {
-  GET: new RegExp(`^(job-analyses/${uuid}|coursework/${uuid}|challenges/${uuid}/(status|brief)|experience-cursor|matches|peer/overview|attempts/${uuid}/(draft|experience|report|review-coaching))$`),
-  POST: new RegExp(`^(peer/(profile|project|invite|join|revoke|queue|cancel|connection|exchange|message|useful|abuse-report|task|confirm|submission|pitch|growth-report|share-report|report-links|revoke-report|interview-history|interview|transcribe|asset-list|asset-link|asset-delete|asset-visibility|upload/(project|task)/${uuid})|job-analyses|coursework/(text|upload)|matches|challenges|challenges/${uuid}/attempts|experience-cursor|attempts/${uuid}/(reasoning|assessment|review(/submit)?|(deliverable|handover)/(save|submit)))$`),
+  GET: new RegExp(`^(job-analyses/${uuid}|coursework/${uuid}|challenges/${uuid}/(status|brief)|experience-cursor|matches|peer/overview|peer/discovery/status|attempts/${uuid}/(draft|experience|report|review-coaching))$`),
+  POST: new RegExp(`^(peer/discovery/(preferences|browse|preview|send|decision|report)|peer/(profile|project|invite|join|revoke|queue|cancel|connection|exchange|message|useful|abuse-report|task|confirm|submission|pitch|growth-report|share-report|report-links|revoke-report|interview-history|interview|transcribe|asset-list|asset-link|asset-delete|asset-visibility|upload/(project|task)/${uuid})|job-analyses|coursework/(text|upload)|matches|challenges|challenges/${uuid}/attempts|experience-cursor|attempts/${uuid}/(reasoning|assessment|review(/submit)?|(deliverable|handover)/(save|submit)))$`),
 };
 
 function error(status: number, message: string) {

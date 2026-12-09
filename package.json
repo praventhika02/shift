@@ -8,7 +8,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "npm run dev -w @shift/web",
+    "dev": "next dev apps/web",
     "build": "npm run build -w @shift/web",
     "start": "npm run start -w @shift/web",
     "lint": "npm run lint -w @shift/web",

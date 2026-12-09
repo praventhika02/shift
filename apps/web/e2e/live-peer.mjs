@@ -10,12 +10,19 @@ const key=process.env.SHIFT_SUPABASE_SECRET_KEY;
 const base=process.env.SHIFT_PEER_WEB_URL||"http://localhost:3000";
 const api=process.env.SHIFT_PEER_API_URL||"http://localhost:8000";
 assert(project&&key,"Configure the approved SHIFT development project.");
+const discovery=process.env.SHIFT_PEER_DISCOVERY==="yes";
 const headers={apikey:key,"Content-Type":"application/json"};
 if(key.startsWith("eyJ"))headers.Authorization="Bearer "+key;
 const admin=(path,options={})=>fetch(new URL(path,project),{...options,headers});
 for(const table of ["job_analyses","coursework","challenges","attempts","review_decisions","assessments","peer_profiles","peer_projects","peer_exchanges","peer_messages","peer_tasks","peer_revisions","peer_pitches","peer_artifacts","peer_portfolio_links","peer_interview_attempts"]) {
   const status=await admin("/rest/v1/"+table+"?select=*&limit=0");
   assert(status.ok,"Managed schema check failed for "+table+" with HTTP "+status.status);
+}
+if(discovery){
+  for(const table of ["peer_discovery_preferences","peer_discovery_previews","peer_discovery_requests","peer_discovery_blocks","peer_discovery_reports"]){
+    const result=await admin("/rest/v1/"+table+"?select=*&limit=0");
+    assert(result.ok,"Managed discovery preflight failed: "+table+" "+result.status);
+  }
 }
 const portfolioReady=(await admin("/rest/v1/peer_portfolio_links?select=id&limit=0")).ok;
 if(process.env.SHIFT_PEER_REQUIRE_PORTFOLIO==="yes")assert(portfolioReady,"Apply the portfolio migration before provisioning accounts.");
@@ -197,11 +204,28 @@ try{
   assert(login.ok,"Outsider direct token check failed.");
   const bearer=(await login.json()).access_token;
   const callerHeaders={apikey:publishable,Authorization:"Bearer "+bearer};
-  for(const table of ["peer_messages","peer_artifacts",...(portfolioReady?["peer_portfolio_links","peer_interview_attempts"]:[])]){
+  for(const table of ["peer_messages","peer_artifacts",...(discovery?["peer_discovery_requests","peer_discovery_previews"]:[]),...(portfolioReady?["peer_portfolio_links","peer_interview_attempts"]:[])]){
     const response=await fetch(new URL("/rest/v1/"+table+"?select=id&limit=1",project),{headers:callerHeaders});
     assert([401,403].includes(response.status),"Direct "+table+" access should be unavailable.");
   }
   point="profile, projects and complementary matching";
+  if(discovery){
+    await checkpoint("guided profile browser",async ()=>{
+      await screen(a,"profile",null,"onboarding-about");
+      await a.getByLabel("Display name").fill("Aisha");
+      await a.getByLabel("Discipline",{exact:true}).fill("Data analytics");
+      await a.getByRole("button",{name:"Continue",exact:true}).click();
+      await a.getByLabel("Career interests").fill("Forecasting and retail decisions");
+      await a.getByLabel("Skills you can share").fill("forecasting");
+      await a.getByLabel("Skills you can share").press("Enter");
+      await a.getByRole("button",{name:"Continue",exact:true}).click();
+      await a.getByLabel("Skills you want to practise").fill("commercial reasoning");
+      await a.getByLabel("Skills you want to practise").press("Enter");
+      await a.getByRole("button",{name:"Continue",exact:true}).click();
+      await a.getByRole("button",{name:"Save profile",exact:true}).click();
+      await a.getByRole("heading",{name:"Your profile is saved"}).waitFor();
+    });
+  }
   await expectOk(a,"profile",{display_name:"Aisha",discipline:"Data analytics",skills:["forecasting"],offers:["forecasting"],goals:["commercial reasoning"]});
   await expectOk(b,"profile",{display_name:"Marcus",discipline:"Business",skills:["commercial reasoning"],offers:["commercial reasoning"],goals:["forecasting"]});
   const pa=await expectOk(a,"project",{title:"Retail demand forecast",description:"Forecast 120 units. Stock 40. Compare 80 or 100 reordered.",goals:"Commercial reasoning",consent:true,share_fields:["description","goals"]});
@@ -219,6 +243,56 @@ try{
   await expectOk(a,"connection",{...proposed,action:"close"});
   console.log("Anonymous matching required both students to consent; outsider was rejected.");
 
+  if(discovery){
+    point="identifiable discovery permissions";
+    assert.equal((await call(c,"discovery/browse",{})).status,409);
+    assert.equal((await call(a,"discovery/browse",{})).status,409);
+    for(const [page,name,discipline,project,offer,goal] of [
+      [a,"Aisha","Data analytics",pa,"forecasting","commercial reasoning"],
+      [b,"Marcus","Business",pb,"commercial reasoning","forecasting"],
+    ]){
+      await expectOk(page,"profile",{display_name:name,discipline,skills:[offer],offers:[offer],goals:[goal],visibility:"name"});
+      await expectOk(page,"discovery/preferences",{enabled:true});
+      await expectOk(page,"discovery/preview",{enabled:true,project_id:project.id,summary:"A synthetic project seeking a complementary perspective."});
+    }
+    await checkpoint("directory browser search",async ()=>{
+      await screen(a,"connect",null,"discovery");
+      await a.getByRole("heading",{name:"Retail campaign",exact:true}).waitFor();
+      await a.getByLabel("Search projects").fill("campaign");
+      await a.getByLabel("Discipline",{exact:true}).fill("Business");
+      await a.getByRole("button",{name:"Search",exact:true}).click();
+      await a.getByRole("heading",{name:"Retail campaign",exact:true}).waitFor();
+      await a.getByRole("button",{name:"Write a request"}).click();
+      await a.getByLabel("Your request").fill("I can share how I forecast demand and would like to learn how you select customer segments.");
+      await a.getByRole("button",{name:"Send connection request"}).click();
+      await a.getByText("Sent · pending",{exact:false}).waitFor();
+    });
+    const outgoing=async()=> (await expectOk(a,"discovery/status")).requests.find(item=>item.status==="pending");
+    let item=await outgoing();
+    assert(item);
+    assert.equal((await call(c,"discovery/decision",{id:item.id,action:"accept"})).status,404);
+    await expectOk(b,"discovery/decision",{id:item.id,action:"decline"});
+    const request={sender_project:pa.id,recipient_project:pb.id,message:"Compare the two approaches."};
+    item=await expectOk(a,"discovery/send",request);
+    await expectOk(a,"discovery/decision",{id:item.id,action:"cancel"});
+    item=await expectOk(a,"discovery/send",request);
+    await expectOk(b,"discovery/preferences",{enabled:false});
+    assert.equal((await call(b,"discovery/decision",{id:item.id,action:"accept"})).status,409);
+    assert(!(await expectOk(a,"discovery/browse",{})).items.some(result=>result.project_id===pb.id));
+    await expectOk(b,"discovery/preferences",{enabled:true});
+    item=await expectOk(a,"discovery/send",request);
+    await checkpoint("directory browser accept",async ()=>{
+      await screen(b,"connect",null,"discovery-incoming");
+      await b.getByRole("button",{name:"Accept and share",exact:true}).click();
+      await b.getByRole("link",{name:"Open exchange",exact:true}).waitFor();
+    });
+    const accepted=(await expectOk(b,"discovery/status")).requests.find(result=>result.id===item.id);
+    assert.equal(accepted.status,"accepted");
+    await expectOk(b,"discovery/preferences",{enabled:false});
+    assert.equal((await expectOk(a,"exchange",{exchange_id:accepted.exchange_id})).anonymous,false);
+    assert.equal((await call(c,"exchange",{exchange_id:accepted.exchange_id})).status,404);
+    console.log("Managed discovery verified search, opt-in, decline, cancel, privacy invalidation and mutual exchange consent.");
+  }
   point="friend invitation and reciprocal feedback";
   const invite=await expectOk(a,"invite",{project_id:pa.id});
   const friend=await expectOk(b,"join",{project_id:pb.id,token:invite.token});

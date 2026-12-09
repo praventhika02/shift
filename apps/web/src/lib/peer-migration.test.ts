@@ -12,6 +12,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../../../../supabase/migrations/20261209000100_peer_exchange.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../../../../supabase/migrations/20261209000200_peer_artifacts.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../../../../supabase/migrations/20261209000300_peer_portfolio.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../../../../supabase/migrations/20261209000400_peer_discovery.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2),($3)", [a,b,c]);
 }, 30000);
 afterAll(() => db.close());
@@ -126,4 +127,50 @@ it("limits portfolio access to an expiring capability and interview history to i
   } finally {
     await db.exec("reset role");
   }
+});
+
+it("keeps identifiable discovery opt-in, project-specific and separate from exchange consent", async () => {
+  async function discovery(owner:string, action:string, payload:object={}) {
+    return (await db.query<{value:Record<string,unknown>}>(
+      "select shift_peer_discovery($1,$2,$3) as value",[owner,action,JSON.stringify(payload)]
+    )).rows[0].value;
+  }
+  const first=await act(a,"project",{project:{title:"Fabrication plan",description:"Private manufacturing data"},shared:{title:"Fabrication plan"}});
+  const second=await act(b,"project",{project:{title:"Demand study"},shared:{title:"Demand study"}});
+  await act(a,"profile",{display_name:"Student A",discipline:"Engineering",visibility:"name",offers:["fabrication"],goals:["research"]});
+  await act(b,"profile",{display_name:"Student B",discipline:"Business",visibility:"name",offers:["research"],goals:["fabrication"]});
+  expect(await discovery(a,"browse")).toEqual({error:"discovery_ineligible"});
+  expect(await discovery(c,"preferences",{enabled:true})).toEqual({error:"discovery_ineligible"});
+  for(const [owner,project] of [[a,first],[b,second]] as const){
+    expect(await discovery(owner,"preferences",{enabled:true})).toEqual({ok:true});
+    expect(await discovery(owner,"preview",{enabled:true,project_id:project.id,summary:"Approved preview"})).toEqual({ok:true});
+  }
+  const listing=await discovery(b,"browse",{query:"fabrication",discipline:"Engineering"});
+  expect(listing).toMatchObject({items:[{title:"Fabrication plan",complementary:true,summary:"Approved preview"}]});
+  expect(JSON.stringify(listing)).not.toContain("Private manufacturing data");
+  const send={sender_project:first.id,recipient_project:second.id,message:"I can help compare assembly options."};
+  const request=await discovery(a,"send",send);
+  expect(request.id).toBeTruthy();
+  expect(await discovery(a,"send",send)).toEqual({error:"conflict"});
+  expect(await discovery(a,"accept",{id:request.id})).toEqual({error:"not_found"});
+  expect(await discovery(c,"accept",{id:request.id})).toEqual({error:"not_found"});
+  expect(await discovery(b,"decline",{id:request.id})).toEqual({ok:true});
+  const cancelled=await discovery(a,"send",send);
+  expect(await discovery(a,"cancel",{id:cancelled.id})).toEqual({ok:true});
+  const invalidated=await discovery(a,"send",send);
+  await act(b,"profile",{display_name:"Student B",visibility:"pseudonym"});
+  expect(await discovery(b,"accept",{id:invalidated.id})).toEqual({error:"conflict"});
+  expect(await discovery(a,"browse")).toEqual({items:[]});
+  await act(b,"profile",{display_name:"Student B",visibility:"name",offers:["research"],goals:["fabrication"]});
+  await discovery(b,"preferences",{enabled:true});
+  const invited=await discovery(a,"send",send);
+  const accepted=await discovery(b,"accept",{id:invited.id});
+  expect(accepted.exchange_id).toBeTruthy();
+  await discovery(b,"preferences",{enabled:false});
+  expect(await act(a,"exchange",{exchange_id:accepted.exchange_id})).toMatchObject({anonymous:false});
+  await db.exec("set role authenticated");
+  try {
+    await expect(discovery(a,"browse")).rejects.toThrow(/permission denied/i);
+    await expect(db.query("select * from peer_discovery_previews")).rejects.toThrow(/permission denied/i);
+  } finally { await db.exec("reset role"); }
 });
