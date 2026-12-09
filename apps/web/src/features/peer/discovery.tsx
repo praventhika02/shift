@@ -32,7 +32,27 @@ export function Discovery({owner,project,canName}:{owner:string;project?:{id:str
   });
   function act(action:string,body:object) { mutation.mutate({action,body}); }
   const preview=status.data?.previews.find(item=>item.project_id===project?.id);
-  return <section className="peer-section" aria-labelledby="explore-heading">
+  const isCurrent=(request:Request)=>["pending","accepted"].includes(request.status);
+  const renderRequest=(request:Request)=><article key={request.id} className="peer-message">
+        <p><strong>{request.title}</strong> · {request.incoming?"Incoming":"Sent"} · {request.status}</p>
+        <p>{request.message}</p>
+        {request.exchange_id&&<Link className="text-link" href={"/dashboard?view=exchanges&exchange="+request.exchange_id}>Open exchange</Link>}
+        {request.status==="pending"&&<div className="actions">
+          {request.incoming
+            ? <><button className="button" disabled={!enabled||mutation.isPending} onClick={()=>act("decision",{id:request.id,action:"accept"})}>Accept and share</button>
+                <button className="button button--secondary" disabled={mutation.isPending} onClick={()=>act("decision",{id:request.id,action:"decline"})}>Decline</button></>
+            : <button className="button button--secondary" disabled={mutation.isPending} onClick={()=>act("decision",{id:request.id,action:"cancel"})}>Cancel request</button>}
+        </div>}
+        <details><summary>Safety options</summary>
+          <button className="button button--secondary" disabled={mutation.isPending} onClick={()=>act("decision",{id:request.id,action:"block"})}>Block discovery contact</button>
+          <form onSubmit={event=>{
+            event.preventDefault();
+            act("report",{id:request.id,reason:String(new FormData(event.currentTarget).get("reason")??"").trim()});
+          }}><label>Reason for reporting<input name="reason" required maxLength={500}/></label>
+          <button className="button button--secondary" disabled={mutation.isPending}>Report request</button></form>
+        </details>
+      </article>;
+  return <section className="peer-section" id="explore-connect" aria-labelledby="explore-heading">
     <h2 id="explore-heading">Explore &amp; connect</h2>
     <p>Choose a project you can help with and explain what you hope to learn from its owner.</p>
     {status.isPending&&<p role="status">Checking discovery preferences…</p>}
@@ -98,25 +118,10 @@ export function Discovery({owner,project,canName}:{owner:string;project?:{id:str
     {status.data&&<section>
       <h3>Connection requests</h3>
       {!status.data.requests.length&&<p>New requests and their status will appear here.</p>}
-      {status.data.requests.map(request=><article key={request.id} className="peer-message">
-        <p><strong>{request.title}</strong> · {request.incoming?"Incoming":"Sent"} · {request.status}</p>
-        <p>{request.message}</p>
-        {request.exchange_id&&<Link className="text-link" href={"/dashboard?view=exchanges&exchange="+request.exchange_id}>Open exchange</Link>}
-        {request.status==="pending"&&<div className="actions">
-          {request.incoming
-            ? <><button className="button" disabled={!enabled||mutation.isPending} onClick={()=>act("decision",{id:request.id,action:"accept"})}>Accept and share</button>
-                <button className="button button--secondary" disabled={mutation.isPending} onClick={()=>act("decision",{id:request.id,action:"decline"})}>Decline</button></>
-            : <button className="button button--secondary" disabled={mutation.isPending} onClick={()=>act("decision",{id:request.id,action:"cancel"})}>Cancel request</button>}
-        </div>}
-        <details><summary>Safety options</summary>
-          <button className="button button--secondary" disabled={mutation.isPending} onClick={()=>act("decision",{id:request.id,action:"block"})}>Block discovery contact</button>
-          <form onSubmit={event=>{
-            event.preventDefault();
-            act("report",{id:request.id,reason:String(new FormData(event.currentTarget).get("reason")??"").trim()});
-          }}><label>Reason for reporting<input name="reason" required maxLength={500}/></label>
-          <button className="button button--secondary" disabled={mutation.isPending}>Report request</button></form>
-        </details>
-      </article>)}
+      {status.data.requests.filter(isCurrent).map(renderRequest)}
+      {status.data.requests.some(request=>!isCurrent(request))&&<details><summary>Past requests</summary>
+        {status.data.requests.filter(request=>!isCurrent(request)).map(renderRequest)}
+      </details>}
     </section>}
     {mutation.isPending&&<p role="status">Saving your change…</p>}
     {mutation.isSuccess&&<p role="status">Change saved.</p>}

@@ -9,7 +9,7 @@ SHIFT helps Singapore students and fresh graduates turn academic learning into p
 SHIFT connects students around their academic projects. They exchange genuine feedback,
 use it to generate a practical task, author a deliverable, rehearse a pitch and export a
 Professional Growth Report. The older solo AI workflow is retained in the historical
-archive. See [peer learning setup and validation](docs/PEER_LEARNING.md) for the two
+archive. See [peer learning setup and validation](docs/PEER_LEARNING.md) for the
 additive migrations and the managed browser run.
 
 ## Run locally on Windows PowerShell
@@ -34,20 +34,22 @@ Set-Location apps/api
 In another terminal at the repository root:
 
 ```powershell
-npm.cmd run dev
+npm.cmd run dev -- --port 3000
 ```
 
 Open `http://localhost:3000` for the student experience, `http://localhost:3000/status` for the live process check and `http://localhost:8000/docs` for OpenAPI. The API starts with blank credentials. In that configuration the public health check works, the account page displays its configuration state, and readiness returns HTTP 503.
 
 ## Connect a Supabase project
 
+The peer discovery migration is 20261209000400_peer_discovery.sql. Apply it once after the portfolio migration. New accounts remain outside identifiable discovery until they choose a display name, opt in and approve a project preview.
+
 1. Choose a local or approved development Supabase instance. Set its project URL and publishable key in `apps/web/.env.local` and `apps/api/.env`. Use the same project in both files. Set the backend-only `SHIFT_SUPABASE_SECRET_KEY` to the Supabase secret or legacy service-role key to enable workflow persistence.
-2. Apply all three migrations in order to that instance using [the data model instructions](docs/DATA_MODEL.md).
+2. Apply the migration files in filename order to that instance using [the data model instructions](docs/DATA_MODEL.md).
 3. Under **Authentication → URL Configuration**, set the Site URL to `http://localhost:3000` for local web testing. Enable email/password under **Authentication → Providers**. If email confirmation is enabled, edit **Authentication → Email Templates → Confirm signup** to use `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` as the confirmation link.
 4. Restart both processes. Open `/account`, register, confirm the email if enabled, sign in, save a student profile, reload the dashboard, and sign out. A separate account should see its own empty dashboard.
 5. Set `SHIFT_AI_PROVIDER=gemini` and add the Free Tier project key as `SHIFT_GEMINI_API_KEY` in the API environment file. The readiness probe checks both configured model IDs. See [AI provider setup](docs/AI_PROVIDERS.md) for model defaults and the live synthetic smoke test. For backend bearer verification run `GET /api/v1/me` with a Supabase access token in the Authorization header, using a trusted local HTTP client.
 
-After configuration, sign in and open `/dashboard/workflow`. Analyse a posting, process coursework, choose a supported match, generate the brief, and submit independent reasoning to open the draft. Lock the review, submit the deliverable and written handover, and open the resulting report from the dashboard. See [the AI engine guide](docs/AI_ENGINE.md) for the live evaluation runner.
+For the archived solo experience, sign in and open `/dashboard/workflow`. Analyse a posting, process coursework, choose a supported match, generate the brief, and submit independent reasoning to open the draft. Lock the review, submit the deliverable and written handover, and open the resulting report from the dashboard. See [the AI engine guide](docs/AI_ENGINE.md) for the live evaluation runner.
 
 [Phase 3 student journey and database setup](docs/STUDENT_EXPERIENCE.md)
 

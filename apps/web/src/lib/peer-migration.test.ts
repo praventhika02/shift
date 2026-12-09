@@ -168,6 +168,12 @@ it("keeps identifiable discovery opt-in, project-specific and separate from exch
   expect(accepted.exchange_id).toBeTruthy();
   await discovery(b,"preferences",{enabled:false});
   expect(await act(a,"exchange",{exchange_id:accepted.exchange_id})).toMatchObject({anonymous:false});
+  expect(await discovery(c,"report",{id:invited.id,reason:"Synthetic report"})).toEqual({error:"not_found"});
+  expect(await discovery(b,"report",{id:invited.id,reason:"Synthetic report"})).toEqual({ok:true});
+  await discovery(b,"preferences",{enabled:true});
+  expect(await discovery(b,"block",{id:invited.id})).toEqual({ok:true});
+  expect(await discovery(a,"browse")).toEqual({items:[]});
+  expect(await discovery(a,"send",send)).toEqual({error:"discovery_ineligible"});
   await db.exec("set role authenticated");
   try {
     await expect(discovery(a,"browse")).rejects.toThrow(/permission denied/i);

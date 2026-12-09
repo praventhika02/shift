@@ -121,9 +121,14 @@ function Connect({owner,data,act}:{owner:string;data:Overview;act:Act}) {
     {invite&&<div className="notice"><p>Accepting shares your selected project fields with the student who invited you.</p>
       <button className="button" disabled={!project_id} onClick={()=>void act("join",{project_id,token:invite}).then(result=>{
         if(result){sessionStorage.removeItem("shift-peer-invite");router.push("/dashboard?view=exchanges");}})}>Accept invitation</button></div>}
+    <nav className="peer-journey" aria-label="Connection options">
+      <a href="#explore-connect">Explore &amp; connect</a>
+      <a href="#anonymous-match">Anonymous match</a>
+      <a href="#friend-invite">Invite a friend</a>
+    </nav>
     <Discovery owner={owner} canName={data.profile?.visibility==="name"} project={selected&&{id:selected.id,title:selected.data.title}}/>
     <div className="dashboard-grid">
-      <article className="panel"><h2>Invite a friend</h2><p>Your friend signs in and chooses what they want to share.</p>
+      <article className="panel" id="friend-invite"><h2>Invite a friend</h2><p>Your friend signs in and chooses what they want to share.</p>
         <button className="button" disabled={!project_id} onClick={()=>void act("invite",{project_id}).then(result=>{
           if(result&&typeof result==="object"&&"token" in result)setLink(new URL("/connect#"+result.token,window.location.origin).href);
         })}>Create invitation</button>
@@ -131,7 +136,7 @@ function Connect({owner,data,act}:{owner:string;data:Overview;act:Act}) {
         {data.invites.map(item=><p key={item.id}>{item.status==="open"&&new Date(item.expires_at)<new Date()?"Expired":item.status}{" "}
           {item.status==="open"&&<button className="button button--secondary" onClick={()=>void act("revoke",{id:item.id})}>Revoke</button>}</p>)}
       </article>
-      <article className="panel"><h2>Match anonymously</h2>
+      <article className="panel" id="anonymous-match"><h2>Match anonymously</h2>
         <p>Both students must offer a skill the other wants to practise. Names stay private.</p>
         {data.queue?<><p role="status">Waiting for a complementary student.</p><button className="button button--secondary" onClick={()=>void act("cancel")}>Cancel request</button></>:
           <><label>Participation pace<select value={pace} onChange={e=>setPace(e.target.value)}>
@@ -149,7 +154,7 @@ function Connect({owner,data,act}:{owner:string;data:Overview;act:Act}) {
 
 function Work({task,scope,source,act}:{task:Task;scope:object;source?:Message;act:Act}) {
   const brief=task.brief;
-  if(!brief)return <p>{task.status==="failed"?"Generation failed. Retry from the original peer feedback.":"Preparing your task."}</p>;
+  if(!brief)return <p role="status">{task.status==="failed"?"Generation failed. Retry from the original peer feedback.":"Preparing your task."}</p>;
   const ids={...scope,task_id:task.id};
   return <article className="panel"><h3>{brief.title}</h3><p className="eyebrow">AI-generated task · {brief.effort_minutes} min</p>
     {source&&<blockquote>Human peer feedback · {source.body}</blockquote>}
@@ -253,9 +258,9 @@ function Growth({task,exchange}:{task:Task;exchange:Exchange}) {
 }
 
 function ExchangeView({id,owner,view,act}:{id:string;owner:string;view:string;act:Act}) {
-  const query=useQuery({queryKey:["peer-exchange",owner,id],queryFn:()=>post<Exchange>("peer/exchange",{exchange_id:id})});
+  const query=useQuery({queryKey:["peer-exchange",owner,id],queryFn:()=>post<Exchange>("peer/exchange",{exchange_id:id}),refetchInterval:20000});
   const [reply,setReply]=useState<Message|null>(null);
-  if(query.error)return <p role="alert">{query.error.message}</p>;
+  if(query.error)return <section className="notice" role="alert"><p>{query.error.message}</p><div className="actions"><button className="button button--secondary" onClick={()=>void query.refetch()}>Retry exchange</button><Link className="text-link" href="/dashboard?view=exchanges">Back to exchanges</Link></div></section>;
   if(!query.data)return <p role="status">Opening exchange…</p>;
   const e=query.data;
   const scope={exchange_id:id};
@@ -263,18 +268,24 @@ function ExchangeView({id,owner,view,act}:{id:string;owner:string;view:string;ac
   const submitted=mine.filter(t=>t.status==="submitted");
   return <div className="peer-flow">
     <div className="activity-identity"><h2>{e.peer_name||"Your student partner"}</h2>
-      <p>{e.anonymous?"Anonymous exchange":"Friend exchange"}</p></div>
+      <p>{e.anonymous?"Anonymous exchange":"Identifiable exchange"}</p></div>
+    <nav className="peer-journey" aria-label="Exchange workflow">
+      {([["exchanges","Exchange"],["tasks","Apply"],["pitch","Pitch"],["reports","Demonstrate"]] as const).map(([step,label])=>
+        <Link key={step} aria-current={step===view?"page":undefined} href={"/dashboard?view="+step+"&exchange="+id}>{label}</Link>)}
+    </nav>
     {view==="tasks"?(mine.length?mine.map(t=><Work key={t.id} task={t} scope={scope} act={act} source={e.messages.find(m=>m.id===t.feedback_id)}/>):
-      <p>Choose a question or feedback in the exchange to generate your task.</p>):
-      view==="pitch"?(submitted.length?submitted.map(t=><Pitch key={t.id} task={t} scope={scope} act={act}/>):<p>Submit work before opening Pitch Studio.</p>):
-      view==="reports"?(submitted.length?submitted.map(t=><Growth key={t.id} task={t} exchange={e}/>):<p>Submit work to start your growth report.</p>):
+      <p>Turn a question or feedback from your partner into a task. <Link className="text-link" href={"/dashboard?view=exchanges&exchange="+id}>Open feedback</Link></p>):
+      view==="pitch"?(submitted.length?submitted.map(t=><Pitch key={t.id} task={t} scope={scope} act={act}/>):<p>Submit a work sample before practising your pitch. <Link className="text-link" href={"/dashboard?view=tasks&exchange="+id}>Open practical tasks</Link></p>):
+      view==="reports"?(submitted.length?submitted.map(t=><Growth key={t.id} task={t} exchange={e}/>):<p>Your report starts with your submitted work. <Link className="text-link" href={"/dashboard?view=tasks&exchange="+id}>Open practical tasks</Link></p>):
       <>
-        <section className="panel"><h3>{e.peer_project.title||"Project sharing is off"}</h3>
+        <div className="peer-directory"><section className="panel"><p className="eyebrow">Your project</p><h3>{e.my_project.title}</h3>
+          {e.my_project.goals&&<p>{e.my_project.goals}</p>}<p>Ask your partner for a different perspective on a decision.</p></section>
+        <section className="panel"><p className="eyebrow">Partner project</p><h3>{e.peer_project.title||"Project sharing is off"}</h3>
           <Artefacts kind="exchange" subject={id}/>
           {projectFields.filter(([key])=>e.peer_project[key]).map(([key,label])=><details key={key}>
             <summary>{label}</summary><p className="whitespace-pre-wrap">{e.peer_project[key]}</p></details>)}
         </section>
-        <section className="panel"><h3>Discussion and peer feedback</h3>
+        </div><section className="panel"><h3>Discussion and peer feedback</h3>
           <p>Be specific and constructive. What assumption or practical decision would you explore?</p>
           {e.messages.map(m=><article key={m.id} className="peer-message">
             <p className="eyebrow">{m.mine?"You":"Human peer"} · {m.kind}{m.parent_id&&" · Reply"}</p>

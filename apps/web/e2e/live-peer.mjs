@@ -24,6 +24,12 @@ if(discovery){
     assert(result.ok,"Managed discovery preflight failed: "+table+" "+result.status);
   }
 }
+const protectedTables={peer_messages:"id",peer_artifacts:"id",peer_portfolio_links:"id",peer_interview_attempts:"id",
+  ...(discovery?{peer_discovery_requests:"id",peer_discovery_previews:"project_id"}:{})};
+for(const [table,column] of Object.entries(protectedTables)){
+  const response=await admin("/rest/v1/"+table+"?select="+column+"&limit=0");
+  assert(response.ok,"Invalid isolation preflight column "+table+"."+column+" HTTP "+response.status);
+}
 const portfolioReady=(await admin("/rest/v1/peer_portfolio_links?select=id&limit=0")).ok;
 if(process.env.SHIFT_PEER_REQUIRE_PORTFOLIO==="yes")assert(portfolioReady,"Apply the portfolio migration before provisioning accounts.");
 const health=await fetch(api+"/api/v1/readiness");
@@ -204,9 +210,9 @@ try{
   assert(login.ok,"Outsider direct token check failed.");
   const bearer=(await login.json()).access_token;
   const callerHeaders={apikey:publishable,Authorization:"Bearer "+bearer};
-  for(const table of ["peer_messages","peer_artifacts",...(discovery?["peer_discovery_requests","peer_discovery_previews"]:[]),...(portfolioReady?["peer_portfolio_links","peer_interview_attempts"]:[])]){
-    const response=await fetch(new URL("/rest/v1/"+table+"?select=id&limit=1",project),{headers:callerHeaders});
-    assert([401,403].includes(response.status),"Direct "+table+" access should be unavailable.");
+  for(const [table,column] of Object.entries(protectedTables)){
+    const response=await fetch(new URL("/rest/v1/"+table+"?select="+column+"&limit=0",project),{headers:callerHeaders});
+    assert([401,403].includes(response.status),"Direct "+table+" access should be unavailable. HTTP "+response.status);
   }
   point="profile, projects and complementary matching";
   if(discovery){

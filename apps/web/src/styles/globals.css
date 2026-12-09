@@ -713,3 +713,8 @@ progress { width: 100%; height: .55rem; accent-color: var(--mint); }
 .peer-chip--selected { background:#d2f2e4; color:#211832; }
 .peer-skills { display:grid; gap:.55rem; }
 @media(max-width:620px) { .peer-filter { grid-template-columns:1fr; } }
+
+.peer-journey { display:flex; flex-wrap:wrap; gap:.5rem; padding:.2rem 0 .7rem; }
+.peer-journey a { padding:.55rem .85rem; border:1px solid #765c8c; border-radius:999px; }
+.peer-journey a[aria-current] { background:#f7d7ee; color:#271836; border-color:#f7d7ee; font-weight:700; }
+.peer-journey a:hover { border-color:#ffbb98; }

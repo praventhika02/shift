@@ -158,3 +158,26 @@ synthetic speech. Manual testing with a physical microphone on the hosted
 site, production email confirmation and the host's request ceiling remain
 deployment smoke checks. The complete managed local journey passed before
 deployment. No external deployment or billing change was made.
+
+## Explore & connect
+
+Apply 20261209000400_peer_discovery.sql once after the portfolio migration.
+Identifiable discovery starts off. A student needs a display-name profile and
+explicit opt-in to search the directory. A project needs its own approved
+preview before it can be listed or selected in a request. The preview publishes
+the approved title and dedicated summary alongside the opted-in profile's
+display name, discipline and skill offers and goals. Files, coursework details,
+messages, recordings, interviews and reports are outside the directory.
+
+Sending names both projects and records the sender's consent. Acceptance
+revalidates both parties before creating the exchange. Decline, cancellation,
+opt-out, changing to a pseudonym, withdrawing a preview and changing a listed
+title can invalidate pending requests. Existing consented exchanges remain.
+Requests are capped at eight sent per day, with at most one pending request
+between a pair. Block prevents future discovery contact. Request reports are
+stored for a pilot operator. The application has no moderation console.
+
+The managed runner uses the discovery workflow with SHIFT_PEER_DISCOVERY=yes.
+Preflight verifies real schema columns before creating synthetic accounts.
+The local SQL regression covers discovery, eligibility, request transitions,
+blocking, reporting and direct-client permission denial.
