@@ -42,6 +42,7 @@ class Mutation(Contract):
 
 
 class ChallengeCandidate(GroundedDraft):
+    responsibility_id: UUID | None = None
     mutations: list[Mutation] = Field(max_length=4)
 
 
@@ -71,3 +72,4 @@ class Verification(Contract):
     coherent: bool
     discipline_appropriate: bool
     safe_educational_task: bool
+    matches_selected_assignment: bool | None = None

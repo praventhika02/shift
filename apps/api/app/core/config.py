@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     ai_provider: Literal["gemini", "openai"] = "gemini"
     gemini_api_key: SecretStr | None = None
     gemini_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
+    gemini_transcription_model: str | None = None
+    gemini_fallback_model: str | None = None
     gemini_verifier_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
     openai_api_key: SecretStr | None = None
     openai_model: str = Field(default="gpt-4.1-mini", min_length=1)
@@ -24,7 +26,7 @@ class Settings(BaseSettings):
     openai_transcription_model: str = Field(default="gpt-4o-mini-transcribe", min_length=1)
     max_upload_bytes: int = Field(default=10_485_760, gt=0, le=10_485_760)
 
-    ai_timeout_seconds: float = Field(default=35, ge=1, le=60)
+    ai_timeout_seconds: float = Field(default=45, ge=1, le=60)
     ai_retries: int = Field(default=1, ge=0, le=1)
     ai_max_input_bytes: int = Field(default=180000, ge=4000, le=300000)
     ai_max_output_tokens: int = Field(default=6500, ge=1000, le=12000)
@@ -32,7 +34,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "supabase_url", "supabase_publishable_key", "supabase_secret_key", "openai_api_key",
-        "gemini_api_key",
+        "gemini_api_key", "gemini_fallback_model",
         mode="before",
     )
     @classmethod

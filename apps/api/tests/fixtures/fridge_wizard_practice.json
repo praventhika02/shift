@@ -1,0 +1,6 @@
+{
+  "discipline": "Computing and applied AI (synthetic Fridge Wizard regression)",
+  "preferred_responsibility": "document|specificat",
+  "job": "Software Engineering Intern, AI & Machine Learning. This internship supports building ML features and data pipelines, researching and benchmarking models, writing technical design documentation, integrating and optimising models, and working cross-functionally with product and engineering. Applicants must be pursuing a diploma or degree in computing or a related subject. Python familiarity is preferred.",
+  "course": "Fridge Wizard is a group coursework concept for an AI-powered smart kitchen and food waste reduction platform. Proposed components include ingredient inventory tracking, AI-powered expiry prediction, personalised recipe suggestions, ingredient substitution, leftover repurposing, expiry-first meal planning and a kitchen dashboard. The inventory is intended as the basis of available ingredients for suggestions. The dashboard is intended to present inventory and expiry information. Expiry-first planning prioritises ingredients likely to expire sooner. Substitution and repurposing are distinct suggested behaviours. The supplied project text is a feature description. It specifies no model, training data, interfaces, deployment, benchmark results, or individual ownership."
+}

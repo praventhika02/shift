@@ -16,6 +16,7 @@ class WorkflowRequestLimit:
             or scope["method"] != "POST"
             or not scope["path"].startswith("/api/v1/")
             or scope["path"].rstrip("/") == "/api/v1/coursework/upload"
+            or scope["path"].startswith("/api/v1/peer/upload/")
         ):
             await self.app(scope, receive, send)
             return

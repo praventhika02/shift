@@ -11,6 +11,7 @@ beforeAll(async () => {
   await db.exec("create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key); create schema storage; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit int,allowed_mime_types text[])");
   await db.exec(await readFile(new URL("../../../../supabase/migrations/20261209000100_peer_exchange.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../../../../supabase/migrations/20261209000200_peer_artifacts.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../../../../supabase/migrations/20261209000300_peer_portfolio.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2),($3)", [a,b,c]);
 }, 30000);
 afterAll(() => db.close());
@@ -90,4 +91,35 @@ it("matches complementary offers and goals without sharing projects until both a
   expect(await act(b,"exchange",scope)).toEqual({error:"not_found"});
   await act(c,"close",scope);
   expect(await act(a,"exchange",scope)).toEqual({error:"exchange_inactive"});
+});
+
+it("limits portfolio access to an expiring capability and interview history to its owner", async () => {
+  const task = (await db.query<{id:string}>("select id from peer_tasks where user_id=$1 and status='submitted'",[a])).rows[0];
+  const pitch = (await db.query<{id:string}>("update peer_pitches set coaching=$2 where task_id=$1 returning id",[task.id,JSON.stringify({practice_question:"What would change your decision?"})])).rows[0];
+  const portfolio = async (owner:string, action:string, payload:object) =>
+    (await db.query<{value:Record<string,unknown>}>("select shift_peer_portfolio($1,$2,$3) as value",
+      [owner,action,JSON.stringify(payload)])).rows[0].value;
+  const digest = "0".repeat(64);
+  const input = {task_id:task.id,digest,sections:[["Work sample","Student text"]]};
+  expect(await portfolio(b,"share",input)).toEqual({error:"not_found"});
+  const link=await portfolio(a,"share",input);
+  expect(await portfolio(c,"open",{digest})).toEqual({sections:input.sections});
+  expect(await portfolio(c,"revoke",{id:link.id})).toEqual({error:"not_found"});
+  expect(await portfolio(a,"revoke",{id:link.id})).toEqual({ok:true});
+  expect(await portfolio(c,"open",{digest})).toEqual({error:"not_found"});
+  const answer = {pitch_id:pitch.id,answer:"Compare an independent measurement before making a decision.".repeat(100)};
+  expect(await portfolio(b,"claim",answer)).toEqual({error:"not_found"});
+  const attempt=await portfolio(a,"claim",answer);
+  expect(attempt).toMatchObject({claimed:true,question:"What would change your decision?"});
+  expect(await portfolio(a,"claim",answer)).toMatchObject({claimed:false,id:attempt.id});
+  expect(await portfolio(a,"finish",{pitch_id:pitch.id,id:attempt.id,lease:attempt.lease,feedback:{next_attempt:"Explain the trade-offs."}})).toEqual({ok:true});
+  expect(await portfolio(a,"history",{pitch_id:pitch.id})).toMatchObject({items:[{status:"ready",answer:answer.answer}]});
+  expect(await portfolio(b,"history",{pitch_id:pitch.id})).toEqual({error:"not_found"});
+  await db.exec("set role authenticated");
+  try {
+    await expect(portfolio(a,"history",{pitch_id:pitch.id})).rejects.toThrow(/permission denied/i);
+    await expect(db.query("select * from peer_portfolio_links")).rejects.toThrow(/permission denied/i);
+  } finally {
+    await db.exec("reset role");
+  }
 });

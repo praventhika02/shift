@@ -1,7 +1,6 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
-import { Character } from "@/components/character";
 import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -58,10 +57,11 @@ const fields = [
 
 export function ProfileForm({ profile }: { profile: z.infer<typeof profileSchema> | null }) {
   const [status, action, pending] = useActionState(saveProfile, "");
-  const [step, setStep] = useState(profile?.display_name ? 2 : 0);
+  const [onboardingStep, setStep] = useState(0);
+  const step = profile?.display_name ? 2 : onboardingStep;
   return (
     <form action={action}>
-      {!profile?.display_name && <><Character role="mentor" state={pending ? "thinking" : step ? "encouragement" : "pointing"} /><p className="eyebrow">Profile · Step {Math.min(step + 1, 2)} of 2</p></>}
+      {!profile?.display_name && <p className="eyebrow">Profile · Step {Math.min(step + 1, 2)} of 2</p>}
       {fields.map(({ name, label, maxLength }, index) => (
         <label key={name} hidden={step < 2 && Math.floor(index / 2) !== step}>{label}
           <input name={name} defaultValue={profile?.[name]} maxLength={maxLength} required />

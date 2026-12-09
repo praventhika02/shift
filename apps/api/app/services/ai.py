@@ -8,10 +8,15 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.config import Settings
 from app.core.errors import ApiError
-from app.services.ai_providers import ProviderFailure, configured_models, configured_provider
+from app.services.ai_providers import (
+    GeminiProvider,
+    ProviderFailure,
+    configured_models,
+    configured_provider,
+)
 
 logger = logging.getLogger("uvicorn.error.shift.ai")
-PROMPT_VERSION = "shift-workflow-v4"
+PROMPT_VERSION = "shift-workflow-v9"
 Output = TypeVar("Output", bound=BaseModel)
 
 BOUNDARY = (
@@ -46,6 +51,7 @@ class AI:
         schema: type[Output],
         *,
         verifier: bool = False,
+        audio: bytes | None = None,
     ) -> Output:
         config = self.settings
         provider = configured_provider(config)
@@ -57,6 +63,11 @@ class AI:
                 413, "ai_input_limit", "Use a shorter excerpt or fewer source materials."
             )
         model = configured_models(config)[int(verifier)]
+        if audio is not None:
+            if not isinstance(provider, GeminiProvider):
+                raise ApiError(503, "speech_unavailable", "Audio transcription requires Gemini.")
+            model = config.gemini_transcription_model or model
+        fallback = config.gemini_fallback_model if config.ai_provider == "gemini" else None
         for attempt in range(config.ai_retries + 1):
             start = perf_counter()
             event = {
@@ -69,7 +80,11 @@ class AI:
             }
             try:
                 result = await asyncio.wait_for(
-                    provider.generate(model, f"{BOUNDARY}\n{instruction}", data, schema),
+                    provider.generate(
+                        model, f"{BOUNDARY}\n{instruction}", data, schema, audio=audio
+                    )
+                    if isinstance(provider, GeminiProvider) and audio is not None
+                    else provider.generate(model, f"{BOUNDARY}\n{instruction}", data, schema),
                     timeout=config.ai_timeout_seconds,
                 )
                 event.update(
@@ -90,12 +105,30 @@ class AI:
             except ProviderFailure as exc:
                 event["outcome"] = exc.code
                 event["upstream_status"] = exc.upstream_status
-                if exc.retry_after is None or attempt == config.ai_retries:
+                can_switch = (
+                    fallback
+                    and fallback != model
+                    and exc.code
+                    in {
+                        "ai_timeout",
+                        "ai_unavailable",
+                        "ai_model_unavailable",
+                    }
+                )
+                if attempt == config.ai_retries or not (
+                    can_switch or exc.retry_after is not None or exc.code == "ai_timeout"
+                ):
                     raise ApiError(exc.status, exc.code, MESSAGES[exc.code]) from None
-                delay = exc.retry_after
+                delay = exc.retry_after or 0.75
+                if can_switch:
+                    model = fallback
             except TimeoutError:
                 event["outcome"] = "ai_timeout"
-                raise ApiError(504, "ai_timeout", MESSAGES["ai_timeout"]) from None
+                if attempt == config.ai_retries:
+                    raise ApiError(504, "ai_timeout", MESSAGES["ai_timeout"]) from None
+                if fallback and fallback != model:
+                    model = fallback
+                delay = 0.75
             except ValueError as exc:
                 if isinstance(exc, ValidationError):
                     event["validation_error_types"] = sorted(

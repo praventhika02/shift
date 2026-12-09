@@ -101,7 +101,6 @@ def test_gemini_separates_generation_verification_and_untrusted_prompt(monkeypat
         (quota({"@type": "RetryInfo", "retryDelay": "30s"}), "ai_rate_limit"),
         (errors.ClientError(404, {"error": {"message": "private"}}), "ai_model_unavailable"),
         (response('{"value":"valid","unexpected":"private"}'), "ai_incomplete"),
-        (TimeoutError(), "ai_timeout"),
     ],
 )
 def test_gemini_failures_are_sanitised_without_duplicate_calls(monkeypatch, outcome, code):
@@ -130,3 +129,25 @@ def test_no_openai_fallback_when_selected_key_is_missing():
     with pytest.raises(ApiError) as exc:
         anyio.run(run)
     assert exc.value.code == "ai_unconfigured"
+
+
+def test_gemini_switches_once_after_upstream_deadline(monkeypatch):
+    failure = errors.ServerError(504, {"error": {"message": "deadline"}})
+    fixture = GeminiFixture([failure, response('{"value":"valid"}')])
+    monkeypatch.setattr("app.services.ai_providers.genai.Client", fixture.client)
+    ai = AI(
+        Settings(
+            _env_file=None, gemini_api_key="fixture", gemini_fallback_model="gemini-3.6-flash"
+        ),
+        "request-id",
+    )
+
+    async def run():
+        return await ai.parse("stage", "Extract.", {}, Output)
+
+    assert anyio.run(run).value == "valid"
+    assert [call["model"] for call in fixture.calls] == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.6-flash",
+    ]
+    assert ai.events[0]["upstream_status"] == 504

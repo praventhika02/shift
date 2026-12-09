@@ -6,6 +6,9 @@ from pydantic import Field, HttpUrl, StringConstraints
 from app.schemas.public import AttemptState, Confidence, Contract, LongText, ShortText
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=30, max_length=50000)]
+AssignmentText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=360)
+]
 Classification = Literal["ai_capable", "ai_assisted", "human_led", "uncertain"]
 
 
@@ -42,6 +45,8 @@ class ResponsibilityEstimate(Contract):
     human_judgement: LongText
     student_explanation: LongText
     competencies: list[ShortText] = Field(max_length=5)
+    display_title: ShortText | None = None
+    workplace_example: AssignmentText | None = None
 
 
 class JobExtraction(Contract):
@@ -52,6 +57,7 @@ class JobExtraction(Contract):
     required_skills: list[CitedFact] = Field(max_length=20)
     preferred_skills: list[CitedFact] = Field(max_length=20)
     stated_deliverables: list[CitedFact] = Field(max_length=20)
+    education_requirements: list[CitedFact] = Field(default_factory=list, max_length=8)
     responsibilities: list[ResponsibilityEstimate] = Field(min_length=1, max_length=12)
 
 
@@ -79,6 +85,10 @@ class AcademicContext(Contract):
     assumptions: list[CitedFact] = Field(max_length=12)
     limitations: list[CitedFact] = Field(max_length=12)
     transferable_knowledge: list[CitedFact] = Field(max_length=12)
+    project_overview: ShortText | None = None
+    project_claims: list[CitedFact] = Field(default_factory=list, max_length=8)
+    individual_contribution: list[CitedFact] = Field(default_factory=list, max_length=4)
+    evidence_gaps: list[ShortText] = Field(default_factory=list, max_length=5)
 
 
 class CourseworkRecord(Contract):
@@ -101,13 +111,28 @@ class Candidate(Contract):
     suitability: Literal["strong", "partial", "insufficient"]
     evidence: list[Citation] = Field(max_length=6)
     transferable_knowledge: list[ShortText] = Field(max_length=8)
-    potential_task: ShortText | None
+    potential_task: AssignmentText | None
     deliverable: ShortText | None
     missing_information: list[ShortText] = Field(max_length=8)
     explanation: LongText
+    assignment_title: ShortText | None = None
+    existing_evidence: AssignmentText | None = None
+    decision: AssignmentText | None = None
+    learning_goal: AssignmentText | None = None
+    knowledge_transfer: AssignmentText | None = None
+    practice_feasibility: Literal["feasible", "feasible_with_limits", "unavailable"] | None = None
+
+    @property
+    def can_practice(self) -> bool:
+        return (
+            self.practice_feasibility != "unavailable"
+            if self.practice_feasibility
+            else self.suitability != "insufficient"
+        )
 
 
 class Matches(Contract):
+    version: Literal[2, 3] | None = None
     candidates: list[Candidate] = Field(min_length=1, max_length=12)
 
 
@@ -121,6 +146,7 @@ class Brief(Contract):
     title: ShortText
     scenario: LongText
     supervisor_brief: LongText
+    decision: AssignmentText | None = None
     objective: LongText
     audience: ShortText
     deliverable: ShortText
@@ -128,6 +154,7 @@ class Brief(Contract):
     evidence: list[Citation] = Field(min_length=1, max_length=12)
     reasoning_questions: list[ShortText] = Field(min_length=2, max_length=8)
     completion_criteria: list[ShortText] = Field(min_length=2, max_length=8)
+    simulated_resources: list[ShortText] = Field(default_factory=list, max_length=4)
 
 
 class ChallengeStatus(Contract):

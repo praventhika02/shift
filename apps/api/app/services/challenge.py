@@ -82,8 +82,24 @@ async def generate(ai: AI, challenge_id: UUID, context: dict, sources: list[Segm
                 "grounding",
                 "Create a self-contained workplace brief and 5 to 8 distinct, correct review "
                 "statements. Cite each statement and the brief. Use the coursework in the task. "
-                "Separately propose two objectively false alternatives for teaching, indexed "
-                "by the original statement's 1-based position. Preserve at least three correct "
+                "Use the selected responsibility and task only, and echo responsibility_id. "
+                "Copy the selected decision when supplied, otherwise set decision to null. "
+                "Copy the selected deliverable verbatim when supplied. Treat employer context "
+                "as a simulation, and implementation details as unknown unless evidenced. "
+                "Write a 30–60 word supervisor message. In scenario, explain what the audience "
+                "needs to decide and a plausible consequence of getting it wrong. Mark the "
+                "situation as simulated. In objective, state the concrete action the student "
+                "must take and the decision they must defend. Use explicitly simulated workplace "
+                "constraints for proposed deadlines, audiences or decision rules. Never invent "
+                "measurements, completed work or employer policy. Add a proposed stakeholder "
+                "request or checklist to simulated_resources only if it helps. Keep it separate "
+                "from source evidence. Do not base planted flaws on simulated resources alone. "
+                "Give observable criteria for revising the deliverable after coaching. "
+                "Ask two brief questions that test application, gaps, limitations or trade-offs "
+                "rather than repeating source facts. "
+                "Propose two objectively false alternatives that affect a practical decision. "
+                "Use 1 for the first statement, 2 for the second, and so on. Preserve at least "
+                "three correct "
                 "statements and as many correct as altered. Prefer direct contradictions of "
                 "explicit findings, study scope or limitations. Change one claim per alternative. "
                 "For an arithmetic or unit-conversion error, supply the calculation and its two "
@@ -101,6 +117,11 @@ async def generate(ai: AI, challenge_id: UUID, context: dict, sources: list[Segm
             resolved = bind_excerpts(candidate.model_dump(), excerpts)
             verify_references(resolved, sources)
             candidate = ChallengeCandidate.model_validate(resolved)
+            if (selected_id := context.get("responsibility_id")) and (
+                str(candidate.responsibility_id) != selected_id
+                or candidate.brief.deliverable != context.get("deliverable")
+            ):
+                raise QualityError("assignment_mismatch")
             if not any(item.segment_id.startswith("course-") for item in candidate.brief.evidence):
                 raise QualityError("brief_missing_coursework")
             originals = {
@@ -173,10 +194,13 @@ async def generate(ai: AI, challenge_id: UUID, context: dict, sources: list[Segm
                 "passes only if it clearly contradicts the source, its proposed correction is "
                 "supported, and its error is independently scorable. Check unchanged statements "
                 "for any unsupported claim. Confirm that the brief is feasible, coherent, "
-                "safe and appropriate for the discipline. Return IDs exactly as provided.",
+                "safe and appropriate for the discipline. Set matches_selected_assignment to "
+                "true only if the brief, draft and criteria address the selected responsibility, "
+                "proposed assignment and deliverable. Return IDs exactly as provided.",
                 {
                     "sources": source_data,
                     "brief": brief,
+                    "selected_assignment": context,
                     "draft": rows,
                     "proposed_corrections": [
                         {
@@ -225,6 +249,8 @@ async def generate(ai: AI, challenge_id: UUID, context: dict, sources: list[Segm
                 or set(verdict.valid_statement_ids) != unmodified
             ):
                 trace["rejections"].append({"reason": "verifier_statement_coverage"})
+            if selected_id and verdict.matches_selected_assignment is not True:
+                trace["rejections"].append({"reason": "assignment_mismatch"})
             if trace["rejections"] or verified != set(modified):
                 raise QualityError("verification_rejected")
             for item in key:

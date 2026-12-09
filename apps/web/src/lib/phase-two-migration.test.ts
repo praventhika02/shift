@@ -37,7 +37,7 @@ beforeAll(async () => {
   }
   await db.exec(`
     insert into auth.users values ('${owner}'), ('${stranger}');
-    insert into public.job_analyses (id,user_id,posting_text,analysis) values ('${job}','${owner}','Fixture posting','{}');
+    insert into public.job_analyses (id,user_id,posting_text,analysis) values ('${job}','${owner}','Fixture posting','{"analysis":{"title":{"text":"Design intern"}},"posted":{}}');
     insert into public.coursework (id,user_id,title,object_path,media_type,size_bytes)
       values ('${course}','${owner}','Fixture work','${owner}/work.txt','text/plain',100);
     insert into public.coursework_matches (user_id,job_id,coursework_id,candidates,ai_trace)
@@ -120,12 +120,25 @@ it("persists an idempotent publication and releases only the owned draft after r
   })).toEqual({ ok: true });
   expect(await progress("assessment_claim")).toEqual({ status: "completed" });
   expect(await scalar("select state as value from attempts where id=$1", [attempt.id])).toBe("completed");
+  const dashboardSql = `
+    select a.state, a.review_submitted_at, a.handover_submitted_at,
+      c.title, j.analysis->'analysis'->'title'->>'text' as role_title
+    from attempts a
+    join challenges c on (a.user_id, a.challenge_id) = (c.user_id, c.id)
+    join job_analyses j on (c.user_id, c.job_analysis_id) = (j.user_id, j.id)
+    order by a.updated_at desc
+  `;
   await db.exec("set role authenticated");
   try {
     await db.query("select set_config('request.jwt.claim.sub',$1,false)", [stranger]);
+    expect((await db.query(dashboardSql)).rows).toEqual([]);
     expect((await db.query("select metrics from assessments")).rows).toEqual([]);
     await db.query("select set_config('request.jwt.claim.sub',$1,false)", [owner]);
     expect((await db.query("select metrics from assessments")).rows).toHaveLength(1);
+    expect((await db.query(dashboardSql)).rows).toMatchObject([{
+      state: "completed", title: "Fixture scenario", role_title: "Design intern",
+      review_submitted_at: expect.anything(), handover_submitted_at: expect.anything(),
+    }]);
     await expect(db.query("select private_trace from assessments")).rejects.toThrow("permission denied");
     await expect(progress("assessment_claim")).rejects.toThrow("permission denied");
   } finally {

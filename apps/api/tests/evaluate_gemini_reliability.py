@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import re
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -69,16 +70,32 @@ async def evaluate(settings, sample):
         report["coursework_topic"] = course.context.topic
         matches = await match(store, ai, job, course)
         report["matches"] = [
-            {"task": item.potential_task, "suitability": item.suitability}
+            {
+                "task": item.potential_task,
+                "suitability": item.suitability,
+                "practice_feasibility": item.practice_feasibility,
+                "existing_evidence": item.existing_evidence,
+            }
             for item in matches.candidates
         ]
+        preferred = sample.get("preferred_responsibility")
+        eligible = [item for item in matches.candidates if item.can_practice]
+        if preferred:
+            eligible = [
+                item
+                for item in eligible
+                if re.search(
+                    preferred,
+                    job.analysis.responsibilities[
+                        job.responsibility_ids.index(item.responsibility_id)
+                    ].responsibility.text,
+                    re.IGNORECASE,
+                )
+            ]
         candidate = next(
-            (item for item in matches.candidates if item.suitability == "strong"), None
+            (item for item in eligible if item.practice_feasibility == "feasible"),
+            eligible[0] if eligible else None,
         )
-        if candidate is None:
-            candidate = next(
-                (item for item in matches.candidates if item.suitability == "partial"), None
-            )
         if candidate is None:
             report["result"] = "insufficient_match"
             return report
@@ -101,7 +118,10 @@ async def evaluate(settings, sample):
             ai,
             uuid4(),
             {
+                "responsibility_id": str(candidate.responsibility_id),
                 "responsibility": responsibility.responsibility.text,
+                "assignment_title": candidate.assignment_title,
+                "evidence_limits": candidate.missing_information,
                 "task": candidate.potential_task,
                 "deliverable": candidate.deliverable,
                 "discipline": sample["discipline"],
@@ -141,7 +161,7 @@ async def evaluate(settings, sample):
 
 async def main():
     args = argparse.ArgumentParser()
-    args.add_argument("--only", type=int, choices=range(1, 5))
+    args.add_argument("--only", type=int, choices=range(1, 6), action="append")
     options = args.parse_args()
     settings = Settings()
     provider = configured_provider(settings)
@@ -151,9 +171,11 @@ async def main():
         raise SystemExit("The configured models do not support generateContent.")
     fixture = Path(__file__).parent / "fixtures" / "gemini_reliability.json"
     samples = json.loads(fixture.read_text(encoding="utf-8"))
+    fridge = fixture.with_name("fridge_wizard_practice.json")
+    samples.append(json.loads(fridge.read_text(encoding="utf-8")))
     all_verified = True
     for number, sample in enumerate(samples, 1):
-        if options.only is not None and options.only != number:
+        if options.only is not None and number not in options.only:
             continue
         report = await evaluate(settings, sample)
         print(json.dumps(report, ensure_ascii=True), flush=True)

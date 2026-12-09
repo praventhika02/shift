@@ -4,6 +4,14 @@
 
 SHIFT helps Singapore students and fresh graduates turn academic learning into practical workplace experiences. The Phase 1–3 checkpoint includes the account and profile foundation, evidence-grounded Gemini challenge generation, and the full student journey through reviewed work, written handover, and a downloadable report.
 
+## Peer-learning workspace
+
+SHIFT connects students around their academic projects. They exchange genuine feedback,
+use it to generate a practical task, author a deliverable, rehearse a pitch and export a
+Professional Growth Report. The older solo AI workflow is retained in the historical
+archive. See [peer learning setup and validation](docs/PEER_LEARNING.md) for the two
+additive migrations and the managed browser run.
+
 ## Run locally on Windows PowerShell
 
 Use Node 24 LTS (the workspace also ran on Node 26), npm and Python 3.11 with the Windows `py` launcher. From the repository root:
@@ -71,8 +79,33 @@ npm.cmd run test:e2e
 
 The Phase 1–3 checkpoint passed 69 pytest, 9 Vitest, and 4 Playwright regression tests. Live Gemini challenges verified in four disciplines in Phase 2. After the Phase 3 migration, the marketing and engineering signed-in workflows both passed, including refresh, fresh sign-in, isolation, and scoped test cleanup.
 
-Phase 4 adds the public landing page, two-step student profile setup, and responsive account, dashboard, discovery, review, handover and report screens. The local hero portrait is an optimized raster illustration. The application uses original layered SVG characters with reduced-motion support. Written handover and text report downloads are supported. Spoken recording and transcription remain deferred. Gemini Free Tier can return transient errors or rate limits. Feedback is for a simulated exercise.
+Phase 4.1 adds shared dimensional character art, a fictional product-launch review on the landing page, and a separate student profile page. The preview scores only the visitor’s local decisions and uses no AI quota. Signed-in work continues through the existing Supabase and FastAPI workflow. Written handover and text report downloads are supported. Spoken recording and transcription remain deferred. Gemini Free Tier can return transient errors or rate limits. Feedback is for a simulated exercise.
+
+Phase 4.2 adds a guided authenticated workflow. Use **Continue saved setup** to return to analysed sources, cached assignments or a verified supervisor brief. Use **My Experiences** for active attempts and **My Reports** for completed work samples. Existing records and the Phase 3 migration are sufficient. The contribution note is optional and self-reported. It stays with the current setup.
+
+To evaluate updated prompts with synthetic Marketing, Engineering and Fridge Wizard data, run from `apps/api` with the configured Gemini Free Tier:
+
+```powershell
+$env:PYTHONPATH='.'
+..\..\.venv\Scripts\python.exe tests/evaluate_gemini_reliability.py --only 2 --only 3 --only 5
+```
+
+## Phase 4.3 local troubleshooting
+
+The workflow requires the API and web application to run from compatible revisions. An older API process exposes only `POST /api/v1/matches`, so the guided setup’s cached-match GET receives HTTP 405. Older cursor schemas also forbid the `contribution` field, which can produce HTTP 422 after job analysis has already returned HTTP 201. Restart the API from the current checkout before using an older running web tab. Check `/openapi.json` for `GET /api/v1/matches` and `WorkspaceCursor.contribution`, then check `/api/v1/readiness` and reload the tab.
+
+The guided setup can reopen saved sources against the older match route and omits empty contributions. The current API reports validation errors by field without returning submitted values. Retrying the same job posting, optional metadata and profile context reuses the stored analysis. No new migration is needed.
 
 ## Documentation
 
 [Product](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Data model](docs/DATA_MODEL.md) · [API](docs/API_CONTRACTS.md) · [Security](docs/SECURITY.md) · [Development plan](docs/DEVELOPMENT_PLAN.md) · [AI engine](docs/AI_ENGINE.md)
+
+
+### Student learning loop
+
+Start a new experience in **Overview**, connect a posting to your coursework, and choose
+a practice assignment. After you lock the AI review, read the supervisor's feedback and
+use **Apply this feedback** to write the deliverable. Save a draft to resume it in a later
+session. Submit a written handover and generate the final report. The report can be
+reopened under **My Reports** and downloaded as a text file. The early coaching endpoint
+reuses persisted review and evidence records and needs no migration.

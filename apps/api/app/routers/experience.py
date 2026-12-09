@@ -5,11 +5,17 @@ from fastapi import APIRouter
 
 from app.core.errors import ApiError
 from app.routers.workflow import Provider, Store
-from app.schemas.experience import Experience, Report, WorkspaceCursor
+from app.schemas.experience import (
+    Experience,
+    Report,
+    ReviewCoaching,
+    WorkspaceCursor,
+    WorkspaceResume,
+)
 from app.schemas.public import Deliverable, ReviewDecision
-from app.schemas.workflow import Brief, DraftResult, Reasoning
+from app.schemas.workflow import Brief, ChallengeStatus, DraftResult, Reasoning
 from app.services.intelligence import get_course, get_job, source_segments
-from app.services.judgement import assess
+from app.services.judgement import assess, coach_locked_review
 from app.services.workflow_store import WorkflowStore
 
 router = APIRouter(tags=["student experience"])
@@ -59,6 +65,17 @@ async def snapshot(attempt_id: UUID, db: WorkflowStore) -> Experience:
     deliverable = await db.find("deliverables", "content", attempt_id=attempt_id)
     handover = await db.find("handovers", "written_summary", attempt_id=attempt_id)
     role = job.analysis.title.text if job.analysis.title else job.posted.title
+    work = deliverable["content"] if deliverable else None
+    followup = None
+    if work and attempt["state"] in {"review_finalised", "completed"}:
+        excerpt = " ".join(work.split())
+        if len(excerpt) > 160:
+            excerpt = excerpt[:160].rpartition(" ")[0] or excerpt[:160]
+        followup = (
+            f"Your work opens with “{excerpt}”. "
+            "What source fact or constraint most affected this part of your work, "
+            "and what new finding would make you revise it?"
+        )
     return Experience(
         id=attempt_id,
         challenge_id=attempt["challenge_id"],
@@ -70,7 +87,8 @@ async def snapshot(attempt_id: UUID, db: WorkflowStore) -> Experience:
         review_submitted=attempt["review_submitted_at"] is not None,
         handover_submitted=attempt["handover_submitted_at"] is not None,
         decisions=decisions,
-        deliverable=deliverable["content"] if deliverable else None,
+        deliverable=work,
+        handover_followup=followup,
         handover=handover["written_summary"] if handover else None,
     )
 
@@ -124,6 +142,19 @@ async def assessment_inputs(db: WorkflowStore, attempt_id: UUID) -> tuple[DraftR
     if not draft or not initial["submission"]:
         raise ApiError(409, "assessment_unavailable", "The saved draft or reasoning is incomplete.")
     return DraftResult.model_validate(draft), Reasoning.model_validate(initial["submission"])
+
+
+@router.get("/attempts/{attempt_id}/review-coaching")
+async def review_coaching(attempt_id: UUID, db: Store) -> ReviewCoaching:
+    attempt = await db.require("attempts", "review_submitted_at", id=attempt_id)
+    if not attempt["review_submitted_at"]:
+        raise ApiError(409, "review_required", "Submit your review to see supervisor coaching.")
+    current = await snapshot(attempt_id, db)
+    draft = await db.rpc("get_draft", p_attempt=str(attempt_id))
+    if not draft:
+        raise ApiError(409, "assessment_unavailable", "The saved draft is incomplete.")
+    key = await db.require("challenge_keys", "answer_key", challenge_id=current.challenge_id)
+    return coach_locked_review(current, DraftResult.model_validate(draft), key["answer_key"])
 
 
 @router.post("/attempts/{attempt_id}/assessment")
@@ -185,9 +216,28 @@ async def report(attempt_id: UUID, db: Store) -> Report:
 
 
 @router.get("/experience-cursor")
-async def read_cursor(db: Store) -> WorkspaceCursor:
+async def read_cursor(db: Store) -> WorkspaceResume:
     row = await db.find("student_workspaces", "cursor_data")
-    return WorkspaceCursor.model_validate(row["cursor_data"]) if row else WorkspaceCursor()
+    saved = WorkspaceCursor.model_validate(row["cursor_data"]) if row else WorkspaceCursor()
+    resume = WorkspaceResume(**saved.model_dump())
+    if selection := saved.selection:
+        generation = await db.find(
+            "challenge_generations",
+            "id,state,failure_code",
+            idempotency_key=selection.idempotency_key,
+            job_id=saved.job,
+            coursework_id=saved.course,
+            responsibility_id=selection.responsibility_id,
+        )
+        if generation:
+            resume.challenge = ChallengeStatus(
+                id=generation["id"],
+                state=generation["state"],
+                error_code=generation["failure_code"],
+            )
+            attempt = await db.find("attempts", "id", challenge_id=generation["id"])
+            resume.attempt = UUID(attempt["id"]) if attempt else None
+    return resume
 
 
 @router.post("/experience-cursor")

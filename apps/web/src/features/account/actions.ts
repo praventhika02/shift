@@ -47,5 +47,7 @@ export async function saveProfile(_: string, data: FormData) {
   });
   if (error) return "Could not save your profile. Try again.";
   revalidatePath("/dashboard");
+  revalidatePath("/dashboard/profile");
+  revalidatePath("/");
   return "Profile saved.";
 }

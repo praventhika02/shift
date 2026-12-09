@@ -7,3 +7,14 @@ Supabase PostgreSQL is the source of truth for ownership and workflow data. The 
 Next.js disables incoming-request, Server Function invocation, and browser-to-terminal logging. FastAPI disables raw Uvicorn access logs and records route templates, request IDs, status and timing. Authentication handlers return generic failure messages.
 
 The target deployment is the Next.js workspace on Vercel, FastAPI on Render or equivalent, and managed Supabase. GitHub Actions runs the credential-free checks. Configure HTTPS allowed origins and service environments when deployment is approved.
+
+
+The learning loop presents supervisor coaching immediately after review submission. The read
+endpoint joins the locked owner review to the verified draft and key in FastAPI and publishes
+only decision outcomes, citation excerpts and category-specific professional checks. No new
+AI call runs at this stage. The student's deliverable remains their own authored work.
+After handover, the separate Gemini assessment evaluates explanations and corrections.
+Supported explanation labels require an excerpt from the student's submitted reasoning and
+a minimum source-specific overlap. Paraphrases the check cannot corroborate may be marked
+uncertain. This check is a guard against unsupported credit and does not replace the model's
+evaluation of the argument.

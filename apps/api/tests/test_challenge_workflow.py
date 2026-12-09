@@ -79,7 +79,12 @@ class FixtureAI:
                 {"segment_id": "missing", "quote": QUOTE} if self.defect == "citation" else CITE
             )
             return ChallengeCandidate(
-                brief=BRIEF,
+                responsibility_id=None
+                if self.defect == "wrong_responsibility"
+                else payload["task_selection"].get("responsibility_id"),
+                brief={**BRIEF, "deliverable": "Unrelated report"}
+                if self.defect == "wrong_output"
+                else BRIEF,
                 statements=[
                     {"section": "Results", "text": item, "evidence": [citation]}
                     for item in statements
@@ -104,6 +109,7 @@ class FixtureAI:
             coherent=True,
             discipline_appropriate=True,
             safe_educational_task=True,
+            matches_selected_assignment=self.defect != "wrong_scope",
         )
 
 
@@ -153,3 +159,17 @@ def test_job_classification_is_schema_constrained():
     with pytest.raises(ValidationError) as error:
         ResponsibilityEstimate.model_validate({"classification": "replace_worker"})
     assert "classification" in str(error.value)
+
+
+@pytest.mark.parametrize("defect", ["wrong_responsibility", "wrong_output", "wrong_scope"])
+def test_wrong_assignment_never_publishes(defect):
+    ai = FixtureAI(defect)
+    context = {"responsibility_id": str(IDS[0]), "deliverable": BRIEF["deliverable"]}
+    with pytest.raises(ApiError) as error:
+        anyio.run(generate, ai, CHALLENGE, context, SOURCE)
+    assert error.value.code == "challenge_unverified"
+    assert ai.calls.count("grounding") == 2
+    if defect != "wrong_scope":
+        assert "verification" not in ai.calls
+    else:
+        assert ai.events[-1]["rejections"] == [{"reason": "assignment_mismatch"}]

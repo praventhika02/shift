@@ -1,7 +1,8 @@
 // Explicitly invoked against approved live services. Not part of credential-free Playwright.
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { completeExperience } from "./phase-three-live-steps.mjs";
 
@@ -15,7 +16,14 @@ assert.equal(process.env.SHIFT_APPROVED_LIVE_TEST, "yes", "Explicitly enable syn
 const samples = JSON.parse(await readFile(new URL(
   "../../api/tests/fixtures/gemini_reliability.json", import.meta.url,
 ), "utf8"));
-const sample = samples[Number(process.env.SHIFT_LIVE_SAMPLE ?? 2) - 1];
+samples.push(JSON.parse(await readFile(new URL(
+  "../../api/tests/fixtures/fridge_wizard_practice.json", import.meta.url,
+), "utf8")));
+const cases = (process.env.SHIFT_LIVE_SAMPLES ?? process.env.SHIFT_LIVE_SAMPLE ?? "2").split(",").map(Number);
+assert(cases.every(number => Number.isInteger(number) && samples[number - 1]), "Unknown synthetic sample");
+const legacyApi = process.env.SHIFT_LIVE_LEGACY_API;
+const captures = process.env.SHIFT_LIVE_SCREENSHOTS;
+if (captures) await mkdir(captures, { recursive: true });
 const adminHeader = { apikey: secret, "Content-Type": "application/json" };
 if (secret.startsWith("eyJ")) adminHeader.Authorization = `Bearer ${secret}`;
 if (process.env.SHIFT_LIVE_PHASE3 === "yes") {
@@ -28,7 +36,7 @@ if (process.env.SHIFT_LIVE_PHASE3 === "yes") {
   }
 }
 const users = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 
 async function request(path, options = {}, headers = adminHeader) {
   return fetch(new URL(path, project), { ...options, headers: { ...headers, ...options.headers } });
@@ -88,12 +96,12 @@ async function login(user) {
   const page = await context.newPage();
   page.setDefaultTimeout(75000);
   await page.goto("/account");
-  await page.getByLabel("Email").fill(user.email);
-  await page.getByLabel("Password").fill(user.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  const form = page.locator("form");
+  await form.getByLabel("Email", { exact: true }).fill(user.email);
+  await form.getByLabel("Password", { exact: true }).fill(user.password);
+  await form.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL("**/dashboard");
-  await page.goto("/dashboard/workflow");
-  await page.getByRole("heading", { name: "Start a workplace experience" }).waitFor();
+
   return page;
 }
 
@@ -130,64 +138,170 @@ async function checkFailure(owner, input) {
   console.log("Unavailable model saved a failed status without a usable brief or attempt.");
 }
 
-try {
-  const owner = await provision();
-  const stranger = await provision();
-  const page = await login(owner);
-  const otherPage = await login(stranger);
+async function submitWithRecovery(page, path, button, timeout = 180000) {
+  const run = async () => {
+    const reply = page.waitForResponse(response => response.url().endsWith(path) &&
+      response.request().method() === "POST", { timeout });
+    await page.getByRole("button", { name: button, exact: true }).click();
+    return reply;
+  };
+  let reply = await run();
+  if ([503, 504].includes(reply.status())) {
+    const payload = await reply.json();
+    console.log(JSON.stringify({ stage: path, error: payload.error?.code, request_id: payload.error?.request_id, action: "retry saved inputs" }));
+    await page.getByRole("button", { name: button, exact: true }).waitFor();
+    reply = await run();
+  }
+  return reply;
+}
 
+async function captureStage(page, number, name) {
+  if (!captures) return;
+  await page.evaluate(() => window.scrollTo(0, 0));
+  assert((await page.evaluate(() => document.documentElement.scrollWidth)) <= (page.viewportSize()?.width ?? 1280));
+  await page.screenshot({ path: join(captures, "live-" + number + "-" + name + ".png"), fullPage: true });
+}
+
+let checkpoint = "preflight";
+try {
+  const probe = await browser.newPage();
+  await probe.goto(new URL("/account", web).href);
+  assert.equal(await probe.locator("form").getByLabel("Email", { exact: true }).count(), 1);
+  assert.equal(await probe.locator("form").getByLabel("Password", { exact: true }).count(), 1);
+  assert.equal(await probe.locator("form").getByRole("button", { name: "Sign in", exact: true }).count(), 1);
+  await probe.close();
+  console.log("Browser preflight found exactly one email, password and sign-in submit.");
+  if (process.env.SHIFT_LIVE_PREFLIGHT_ONLY === "yes") process.exitCode = 0;
+  else {
+  checkpoint = "provisioning";
+  const owner = await provision();
+  const stranger = process.env.SHIFT_LIVE_SINGLE_USER === "yes" ? null : await provision();
+  checkpoint = "signing in";
+  const page = await login(owner);
+  const otherPage = stranger ? await login(stranger) : null;
+  let ownerToken;
+  checkpoint = "legacy contract probe";
+  if (legacyApi) {
+    const minted = await request("/auth/v1/token?grant_type=password", {
+      method: "POST", body: JSON.stringify({ email: owner.email, password: owner.password }),
+    }, { apikey: publishable, "Content-Type": "application/json" });
+    assert(minted.ok, "Could not authenticate the compatibility probe");
+    ownerToken = (await minted.json()).access_token;
+    const oldMatch = await fetch(`${legacyApi}/api/v1/matches`, { headers: { Authorization: `Bearer ${ownerToken}` } });
+    const oldCursor = await fetch(`${legacyApi}/api/v1/experience-cursor`, {
+      method: "POST", headers: { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ contribution: null }),
+    });
+    assert.equal(oldMatch.status, 405);
+    assert.equal(oldCursor.status, 422);
+    console.log(JSON.stringify({ legacy_match_get: oldMatch.status, legacy_cursor_post: oldCursor.status,
+      match_request_id: oldMatch.headers.get("x-request-id"), cursor_request_id: oldCursor.headers.get("x-request-id") }));
+  }
+
+  for (const number of cases) {
+  const sample = samples[number - 1];
+  checkpoint = `sample ${number}: job creation`;
+  try {
+  console.log(`Starting synthetic workflow ${number}: ${sample.discipline}`);
+  await page.goto("/dashboard/workflow?setup=new");
+  await page.getByRole("heading", { name: "Explore a role" }).waitFor();
+  const invalidPosting = await call(page, "job-analyses", { posting_text: sample.job, source_url: "ftp://example.invalid/job" });
+  assert.equal(invalidPosting.status, 422);
+  assert(invalidPosting.data.error.fields?.source_url);
+  console.log("The updated job endpoint returned a source URL field error without generating.");
+  const jobInputs = { posting_text: sample.job, source_url: "https://example.invalid/job", title: null, organisation: null };
+  await page.getByText("Optional posting details", { exact: true }).click();
+  await page.getByLabel("Source URL").fill(jobInputs.source_url);
+  const receiveCursor = page.waitForResponse(response => response.url().endsWith("/experience-cursor") && response.request().method() === "POST");
+  await page.getByRole("textbox", { name: /^Job posting/ }).fill(sample.job);
+  const jobResponse = await submitWithRecovery(page, "/job-analyses", "Analyse posting");
+  const job = await jobResponse.json();
+  assert.equal(jobResponse.status(), 201, `Job analysis failed: ${job.error?.code}`);
+  assert.equal((await receiveCursor).status(), 200, "Cursor did not save after successful job analysis");
+  const same = await call(page, "job-analyses", jobInputs);
+  assert.equal(same.status, 201);
+  assert.equal(same.data.id, job.id);
+  console.log("Valid source URL, cursor persistence and job retry idempotency verified.");
+
+  await page.getByRole("button", { name: "Continue to coursework" }).waitFor();
+  await captureStage(page, number, "discover");
+  checkpoint = "coursework";
+  await page.getByRole("button", { name: "Continue to coursework" }).click();
   const invalid = page.waitForResponse(response => response.url().endsWith("/coursework/text"));
   await page.getByLabel("Coursework title").fill("Synthetic coursework");
   await page.getByRole("button", { name: "Process coursework" }).click();
   assert.equal((await invalid).status(), 422);
   await page.getByRole("alert").filter({ hasText: "Request validation failed." }).waitFor();
-  console.log("The interface showed a real validation failure.");
-
-  const receiveJob = page.waitForResponse(response => response.url().endsWith("/job-analyses"));
-  await page.getByLabel("Job posting", { exact: true }).fill(sample.job);
-  await page.getByRole("button", { name: "Analyse posting" }).click();
-  const jobResponse = await receiveJob;
-  const job = await jobResponse.json();
-  assert.equal(jobResponse.status(), 201, `Job analysis failed: ${job.error?.code}`);
-
-  const receiveCourse = page.waitForResponse(response => response.url().endsWith("/coursework/text"));
   await page.getByLabel("Or paste coursework").fill(sample.course);
-  await page.getByRole("button", { name: "Process coursework" }).click();
-  const courseResponse = await receiveCourse;
+  const courseResponse = await submitWithRecovery(page, "/coursework/text", "Process coursework");
   const course = await courseResponse.json();
   assert.equal(courseResponse.status(), 201, `Coursework failed: ${course.error?.code}`);
 
-  const receiveMatches = page.waitForResponse(response => response.url().endsWith("/matches"));
-  await page.getByRole("button", { name: "Find matches" }).click();
-  const matchesResponse = await receiveMatches;
+  checkpoint = `sample ${number}: assignment`;
+  const matchesResponse = await submitWithRecovery(page, "/matches", "Connect coursework to role");
   assert.equal(matchesResponse.status(), 200);
+  await page.getByRole("button", { name: "Continue to assignments" }).waitFor();
+  await captureStage(page, number, "connect");
+  await page.getByRole("button", { name: "Continue to assignments" }).click();
+  await captureStage(page, number, "choose");
   const matches = await matchesResponse.json();
-  const candidate = matches.candidates.find(item => item.suitability === "strong")
-    ?? matches.candidates.find(item => item.suitability === "partial");
-  assert(candidate, "No viable match");
+  const eligible = matches.candidates.filter(item =>
+    item.practice_feasibility === "feasible" || item.practice_feasibility === "feasible_with_limits");
+  const practical = eligible.filter(item => item.decision && item.learning_goal && item.knowledge_transfer);
+  const candidate = practical.find(item => /evaluat|validation|test|benchmark/i.test(item.assignment_title ?? ""))
+    ?? practical[0];
+  assert(candidate && matches.version === 3, "No fresh practical mission");
+  console.log(JSON.stringify({ task: candidate.potential_task, decision: candidate.decision,
+    learning_goal: candidate.learning_goal, deliverable: candidate.deliverable }));
+  if (captures) await writeFile(join(captures, "fresh-match.json"), JSON.stringify({ job, course, matches, candidate }, null, 2));
   await checkFailure(owner, {
     job_id: job.id, coursework_id: course.id, responsibility_id: candidate.responsibility_id,
   });
   const generation = page.waitForResponse(response => response.url().endsWith("/challenges"), { timeout: 240000 });
-  await page.locator(`input[type=radio][value="${candidate.responsibility_id}"]`).check();
+  const choice = page.locator(`input[type=radio][value="${candidate.responsibility_id}"]`);
+  if (!await choice.isVisible()) await page.getByText("More feasible assignments", { exact: true }).click();
+  await choice.check();
   await page.getByRole("button", { name: "Generate challenge" }).click();
-  const status = await (await generation).json();
+  const generated = await generation;
+  let status = await generated.json();
+  if (status.state === "failed" && ["challenge_unverified", "ai_timeout", "ai_unavailable"].includes(status.error_code)) {
+    console.log(`Verified challenge was unavailable on the first request: ${status.error_code}. Trying the normal retry action once.`);
+    const retry = page.waitForResponse(response => response.url().includes("/challenges?retry=true"), { timeout: 240000 });
+    await page.getByRole("button", { name: "Retry challenge" }).click();
+    status = await (await retry).json();
+  }
+  const legacyCursor = await call(page, "experience-cursor", {
+    job: job.id, course: course.id, selection: generated.request().postDataJSON(),
+  });
+  assert.equal(legacyCursor.status, 200, "Legacy-shaped cursor did not save");
   assert.equal(status.state, "verified", `Live challenge rejected: ${status.error_code}`);
-  await page.getByRole("heading", { name: "4. Read the supervisor brief" }).waitFor();
+  await page.getByRole("heading", { name: "Meet your supervisor" }).waitFor();
 
+  checkpoint = `sample ${number}: restore and ownership`;
   const ownership = await request(`/rest/v1/challenges?select=user_id&id=eq.${status.id}`);
   assert.deepEqual(await ownership.json(), [{ user_id: owner.id }]);
+  await page.goto("/dashboard");
+  await page.getByRole("link", { name: "Continue saved setup" }).click();
+  await page.getByRole("heading", { name: "Meet your supervisor" }).waitFor();
   await page.reload();
-  await page.getByRole("button", { name: "Continue saved setup" }).click();
-  await page.getByRole("heading", { name: "4. Read the supervisor brief" }).waitFor();
+  await page.getByRole("heading", { name: "Meet your supervisor" }).waitFor();
+  if (captures) {
+    await page.screenshot({ path: join(captures, `live-${number}-desktop-brief.png`), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    await page.screenshot({ path: join(captures, `live-${number}-mobile-brief.png`), fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+  console.log("Legacy-shaped saved setup reopened from the dashboard and after refresh.");
 
+  checkpoint = `sample ${number}: attempt and reasoning gate`;
   const attemptRequest = page.waitForResponse(response => response.url().endsWith("/attempts"));
   await page.getByRole("button", { name: "Start or resume attempt" }).click();
   const attempt = await (await attemptRequest).json();
   assert.equal((await call(page, `attempts/${attempt.id}/draft`)).status, 409);
   for (const path of [`job-analyses/${job.id}`, `coursework/${course.id}`,
     `challenges/${status.id}/brief`, `attempts/${attempt.id}/draft`]) {
-    assert.equal((await call(otherPage, path)).status, 404);
+    if (otherPage) assert.equal((await call(otherPage, path)).status, 404);
   }
   assert.equal((await call(page, `challenge_keys/${status.id}`)).status, 404);
 
@@ -196,9 +310,10 @@ try {
   await page.getByLabel("What evidence is relevant?").fill("The evidence is in the synthetic coursework.");
   await page.getByLabel("What risks or limitations do you see?").fill("Scope is limited to the supplied coursework.");
   await page.getByLabel("Initial confidence (0–100)").fill("60");
-  await page.getByRole("button", { name: "Submit reasoning" }).click();
+  assert.equal((await call(page, "attempts/" + attempt.id + "/review-coaching")).status, 409);
+  await captureStage(page, number, "independent-approach");
   const draftRequest = page.waitForResponse(response => response.url().endsWith("/draft"));
-  await page.getByRole("button", { name: "Reveal draft" }).click();
+  await page.getByRole("button", { name: "Submit independent reasoning" }).click();
   const draftResponse = await draftRequest;
   assert.equal(draftResponse.status(), 200);
   const draft = await draftResponse.json();
@@ -216,12 +331,33 @@ try {
     { apikey: publishable, Authorization: `Bearer ${token}` });
   assert([401, 403].includes(keyResponse.status), "The user could read a private key table");
   console.log("Browser workflow verified ownership, refresh, private isolation and reasoning gate.");
+  if (captures) {
+    const brief = await call(page, "challenges/" + status.id + "/brief");
+    assert.equal(brief.status, 200);
+    await writeFile(join(captures, "live-" + number + "-discover.json"),
+      JSON.stringify({ discipline: sample.discipline, job, course, matches, candidate, brief: brief.data, draft }, null, 2));
+  }
+  checkpoint = `sample ${number}: review, handover and report`;
   if (process.env.SHIFT_LIVE_PHASE3 === "yes") {
-    await completeExperience({ owner, page, otherPage, call, request, login, sample, status, attempt, draft });
+    await completeExperience({ owner, page, otherPage, call, request, login, sample, status, attempt, draft, captures, number });
+  }
+  } catch (error) {
+    console.error(checkpoint, error instanceof assert.AssertionError ? error.message : error.name);
+    process.exitCode = 1;
+    if (error instanceof assert.AssertionError && /quota|rate_limit/.test(error.message)) break;
+  }
+  if (number !== cases.at(-1)) {
+    checkpoint = "reusing the approved test user";
+    const resumed = await login(owner);
+    const session = await resumed.context().storageState();
+    await page.context().addCookies(session.cookies);
+    await resumed.context().close();
+  }
+  }
   }
 } catch (error) {
   // Avoid Playwright request traces or upstream response bodies in live test output.
-  console.error("Live browser test failed:", error instanceof assert.AssertionError ? error.message : error.name);
+  console.error("Live browser test failed at", checkpoint, error instanceof assert.AssertionError ? error.message : error.name);
   process.exitCode = 1;
 } finally {
   try {

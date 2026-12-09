@@ -113,10 +113,20 @@ async def read_coursework(coursework_id: UUID, db: Store) -> CourseworkRecord:
 
 
 @router.post("/matches")
-async def create_matches(inputs: MatchInput, db: Store, ai: Provider) -> Matches:
+async def create_matches(
+    inputs: MatchInput, db: Store, ai: Provider, refresh: bool = False
+) -> Matches:
     job = await get_job(db, inputs.job_id)
     course = await get_course(db, inputs.coursework_id)
-    return await match(db, ai, job, course)
+    return await match(db, ai, job, course, refresh=refresh)
+
+
+@router.get("/matches")
+async def read_matches(job_id: UUID, coursework_id: UUID, db: Store) -> Matches | None:
+    row = await db.find(
+        "coursework_matches", "candidates", job_id=job_id, coursework_id=coursework_id
+    )
+    return Matches.model_validate(row["candidates"]) if row else None
 
 
 def conflict() -> ApiError:
@@ -138,11 +148,13 @@ async def create_challenge(
         (item for item in candidates if item.responsibility_id == inputs.responsibility_id),
         None,
     )
-    if not selected or selected.suitability == "insufficient":
+    if not selected or not selected.can_practice:
         raise ApiError(
             422, "match_insufficient", "Select a responsibility with supported coursework."
         )
     job = await get_job(db, inputs.job_id)
+    if inputs.responsibility_id not in job.responsibility_ids:
+        raise ApiError(422, "invalid_selection", "The responsibility does not belong to this role.")
     course = await get_course(db, inputs.coursework_id)
     profile = await db.profile()
     responsibility = job.analysis.responsibilities[
@@ -179,10 +191,16 @@ async def create_challenge(
             ai,
             UUID(claim["id"]),
             {
+                "responsibility_id": str(inputs.responsibility_id),
                 "responsibility": responsibility.responsibility.text,
+                "assignment_title": selected.assignment_title,
+                "evidence_limits": selected.missing_information,
                 "classification_estimate": responsibility.classification,
                 "student_override": inputs.classification_override,
                 "task": selected.potential_task,
+                "decision": selected.decision,
+                "learning_goal": selected.learning_goal,
+                "knowledge_transfer": selected.knowledge_transfer,
                 "deliverable": selected.deliverable,
                 "discipline": job.posted.discipline or profile.get("academic_discipline"),
                 "education_level": job.posted.education_level or profile.get("education_level"),
@@ -203,7 +221,7 @@ async def create_challenge(
     persisted = await db.rpc(
         "finish_generation",
         **parameters,
-        p_brief=brief,
+        p_brief={**brief, "decision": selected.decision},
         p_draft=draft,
         p_key=key,
         p_trace=ai.events,

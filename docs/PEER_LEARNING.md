@@ -1,0 +1,111 @@
+# Reciprocal peer learning
+
+SHIFT connects two students around academic projects. Students select what to share,
+give feedback, turn a specific peer comment into an evidence-linked practical task,
+submit their own work, and practise explaining it. Reports label the provenance of
+student work, human feedback and AI guidance.
+
+## Architecture
+
+- Next.js forwards allowlisted peer requests with the signed-in Supabase session.
+  FastAPI verifies the token and passes the server-derived identity to scoped RPCs.
+- The two additive migrations add participant-owned peer records and a separate
+  private artefact bucket. Authenticated clients cannot query the peer tables
+  directly. The RPCs verify project ownership, mutual acceptance, and per-file access.
+- Invitation codes are single-use, expire in seven days, and are stored as digests.
+  The link carries its token in a fragment. Anonymous proposals require a skill
+  overlap in both directions. Matching uses normalised exact skill terms and pace.
+- Practical tasks keep the project and peer-feedback IDs and require exact excerpts
+  from both. The task lease prevents duplicate expensive requests for the same feedback.
+  The student confirms the task before saving a draft or submitting a revision.
+- Recording rehearsal stays local until explicit submission. Partner access uses a
+  90-second signed URL. Optional Gemini transcription requires separate consent.
+  Duration is measured from WAV frames, and pace is estimated from transcript word count.
+  Speech feedback remains AI-generated and separate from peer messages.
+- Growth PDFs are assembled from the authenticated participant’s saved practice.
+  They are private downloads. Earlier AI-colleague attempts remain in the archive.
+
+## Configure and run on Windows
+
+Apply the existing baseline migrations first on a new project. Apply
+20261209000100_peer_exchange.sql followed by 20261209000200_peer_artifacts.sql on the
+approved development project. Do not rerun historical migrations on an existing project.
+
+In the ignored API environment set the existing Supabase URL, publishable key, and
+server secret. Select Gemini and set the existing API key. The optional
+SHIFT_GEMINI_FALLBACK_MODEL should name a model supported by the Free Tier project.
+SHIFT_GEMINI_TRANSCRIPTION_MODEL can override the audio model. Audio defaults to the
+configured generation model. No OpenAI fallback is needed.
+
+From the root in the API terminal:
+
+```powershell
+Set-Location apps/api
+$env:SHIFT_AI_PROVIDER = "gemini"
+..\..\.venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --port 8000 --reload --no-access-log
+```
+
+In a separate terminal from the repository root:
+
+```powershell
+npm.cmd run dev -- --port 3000
+```
+
+Open http://localhost:3000. Create your learning profile and project, select the
+fields you have permission to share, and invite a second signed-in student.
+From each account leave one concrete question in the exchange. Turn received
+feedback into a task, confirm it, submit a work sample, and share a pitch. Have the
+partner respond in the exchange. Open Growth Reports and export the PDF.
+
+## Verification
+
+npm.cmd test exercises both migrations using PGlite, including reciprocal ownership,
+mutual acceptance, file-sharing changes, and denial of direct authenticated reads.
+The browser suite checks navigation and authentication gates. For read-only managed
+preflight, run node e2e/live-peer.mjs from apps/web while both servers are running.
+The same runner uses synthetic users only when SHIFT_PEER_LIVE=yes and authorization
+has been granted. It captures the two independent contexts and verifies scoped cleanup.
+
+The task content smoke in apps/api/tests/evaluate_peer_task.py calls the configured
+live Gemini provider with explicitly synthetic inputs and makes no managed writes.
+It does not prove a real peer exchange occurred.
+
+## Portfolio links and interview practice
+
+Apply the additive peer portfolio migration after the peer exchange and artefacts
+migrations. Growth Reports can create and revoke seven-day links to snapshots of
+the student's own submitted work. The student chooses whether to include their
+written pitch or AI written coaching. Peer identities, discussion and audio stay
+private. Anyone with the link can open the snapshot until it expires or is revoked.
+
+Pitch Studio keeps written follow-up answers and the AI coaching for each attempt.
+Identical answers reuse the persisted result. Failed requests can be retried.
+Interview history is visible only to the student who wrote the response.
+
+## Current limits
+
+Institutional administration, an audio waveform and reliable pause analysis are
+outside this release. Browser microphone rehearsal and Gemini transcription
+require a supported device, browser and configured Gemini model. The portfolio
+reflects unproctored practice.
+
+## Managed acceptance checkpoint
+
+Three independent localhost browser sessions signed into the configured development
+project. Synthetic students created complementary profiles and projects, accepted
+an anonymous match separately, opened a friend exchange and exchanged feedback.
+The outsider was denied exchange and private file access and direct reads of
+protected peer tables. A participant retrieved a file with a signed link.
+
+Live Gemini generated an inventory ordering decision grounded in peer feedback.
+A student saved and submitted their work. Chromium recorded and played a rehearsal,
+then uploaded a WAV. A separate synthetic speech file was transcribed by Gemini.
+
+The last managed run stopped at written pitch coaching because Gemini returned
+a field over the local schema limit. The corrected prompt and bounded retry
+passed separate live Gemini pitch and interview smoke calls without managed
+writes. The complete reciprocal path through revisions, presentation feedback,
+PDF export, share/revoke and session restoration still needs managed acceptance.
+Local SQL tests exercise interview ownership, reuse and report revocation.
+Temporary accounts, owned objects and associated test rows were removed and
+cleanup was checked.

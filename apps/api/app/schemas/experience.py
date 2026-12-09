@@ -7,6 +7,7 @@ from app.schemas.public import Contract, LongText, ReviewDecision
 from app.schemas.workflow import (
     Brief,
     ChallengeInput,
+    ChallengeStatus,
     Citation,
     Reasoning,
     Segment,
@@ -37,15 +38,36 @@ class Metrics(Contract):
 
 class StatementFeedback(Contract):
     statement_id: UUID
-    explanation_quality: Literal["supported", "partial", "unsupported"]
+    explanation_quality: Literal["supported", "partial", "unsupported", "uncertain"]
     correction_quality: Literal["accurate", "partial", "inaccurate", "not_provided"]
     feedback: LongText
     evidence: list[Citation] = Field(min_length=1, max_length=3)
 
 
+class ModelStatementFeedback(StatementFeedback):
+    reasoning_excerpt: LongText | None = None
+
+
+class ReviewCoachingItem(Contract):
+    statement_id: UUID
+    statement: LongText
+    decision: ReviewDecision
+    judgment: Judgment
+    consequence: str
+    reasoning_anchor: bool | None = None
+    next_action: str
+    evidence: list[Citation]
+
+
+class ReviewCoaching(Contract):
+    metrics: Metrics
+    items: list[ReviewCoachingItem]
+
+
 class DeliverableFeedback(Contract):
     factual_accuracy: LongText
     completeness: LongText
+    applied_coaching: LongText | None = None
     unsupported_claims: LongText
     limitations: LongText
     audience: LongText
@@ -53,6 +75,7 @@ class DeliverableFeedback(Contract):
 
 
 class HandoverFeedback(Contract):
+    professional_understanding: LongText | None = None
     clarity: LongText
     structure: LongText
     conciseness: LongText
@@ -71,6 +94,10 @@ class Coaching(Contract):
     practice: list[LongText] = Field(min_length=1, max_length=3)
 
 
+class ModelCoaching(Coaching):
+    statements: list[ModelStatementFeedback]
+
+
 class Experience(Contract):
     id: UUID
     challenge_id: UUID
@@ -84,6 +111,7 @@ class Experience(Contract):
     decisions: list[ReviewDecision]
     deliverable: str | None
     handover: str | None
+    handover_followup: str | None = None
 
 
 class Report(Contract):
@@ -98,3 +126,9 @@ class WorkspaceCursor(Contract):
     job: UUID | None = None
     course: UUID | None = None
     selection: ChallengeInput | None = None
+    contribution: str | None = Field(default=None, max_length=1000)
+
+
+class WorkspaceResume(WorkspaceCursor):
+    challenge: ChallengeStatus | None = None
+    attempt: UUID | None = None

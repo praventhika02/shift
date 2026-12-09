@@ -166,12 +166,18 @@ class GeminiProvider:
         instructions: str,
         data: str,
         schema: type[BaseModel],
+        *,
+        audio: bytes | None = None,
     ) -> ModelResponse:
         try:
             async with self.client(self.settings.ai_timeout_seconds).aio as client:
                 response = await client.models.generate_content(
                     model=model,
-                    contents=data,
+                    contents=(
+                        [data, types.Part.from_bytes(data=audio, mime_type="audio/wav")]
+                        if audio is not None
+                        else data
+                    ),
                     config=types.GenerateContentConfig(
                         system_instruction=instructions,
                         response_mime_type="application/json",

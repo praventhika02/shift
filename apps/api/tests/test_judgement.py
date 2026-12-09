@@ -66,6 +66,7 @@ def test_assessment_retries_only_repairable_responses(monkeypatch, code, expecte
         brief=SimpleNamespace(evidence=[], model_dump=lambda **_: {}),
         deliverable="Synthetic deliverable",
         handover="Synthetic handover",
+        handover_followup="Which fact would change this decision?",
     )
     draft = DraftResult(
         statements=[
