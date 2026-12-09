@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -13,9 +13,9 @@ assert(project&&key,"Configure the approved SHIFT development project.");
 const headers={apikey:key,"Content-Type":"application/json"};
 if(key.startsWith("eyJ"))headers.Authorization="Bearer "+key;
 const admin=(path,options={})=>fetch(new URL(path,project),{...options,headers});
-for(const table of ["peer_profiles","peer_artifacts"]) {
+for(const table of ["job_analyses","coursework","challenges","attempts","review_decisions","assessments","peer_profiles","peer_projects","peer_exchanges","peer_messages","peer_tasks","peer_revisions","peer_pitches","peer_artifacts","peer_portfolio_links","peer_interview_attempts"]) {
   const status=await admin("/rest/v1/"+table+"?select=*&limit=0");
-  assert(status.ok,"Apply the peer migrations before provisioning any accounts.");
+  assert(status.ok,"Managed schema check failed for "+table+" with HTTP "+status.status);
 }
 const portfolioReady=(await admin("/rest/v1/peer_portfolio_links?select=id&limit=0")).ok;
 if(process.env.SHIFT_PEER_REQUIRE_PORTFOLIO==="yes")assert(portfolioReady,"Apply the portfolio migration before provisioning accounts.");
@@ -28,6 +28,11 @@ if(!["yes","preflight"].includes(process.env.SHIFT_PEER_LIVE)){
   process.exit(0);
 }
 
+const spokenPath=process.env.SHIFT_PEER_SPOKEN_WAV;
+if(process.env.SHIFT_PEER_LIVE==="yes") {
+  assert(spokenPath,"Provide a synthetic spoken WAV before provisioning.");
+  assert.equal((await readFile(spokenPath)).subarray(0,4).toString(),"RIFF");
+}
 const browser=await chromium.launch({args:["--force-device-scale-factor=1","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
 const users=[];
 const captures=process.env.SHIFT_PEER_CAPTURES;
@@ -64,23 +69,62 @@ async function call(page,route,body){
     return {status:response.status,data:await response.json()};
   },{route,body});
 }
-async function expectOk(page,route,body){
-  let result=await call(page,route,body);
-  if(["task","pitch","transcribe","interview"].includes(route)&&[503,504].includes(result.status)){
-    console.log(route+" temporarily unavailable. Retrying once with the same account and input.");
-    await new Promise(resolve=>setTimeout(resolve,3500));
-    result=await call(page,route,body);
+const completed=[];
+async function checkpoint(name, action) {
+  for (;;) {
+    const started=Date.now();
+    try {
+      const value=await action();
+      completed.push({stage:name,elapsed_ms:Date.now()-started});
+      if(captures)await writeFile(join(captures,"checkpoints.json"),JSON.stringify(completed,null,2));
+      return value;
+    } catch(error) {
+      if(!captures||process.env.SHIFT_PEER_RESUME!=="yes")throw error;
+      const message=(error.message??error.name).split(/\r?\n/).slice(0,4).join(" ");
+      console.error("Checkpoint paused:",name,message);
+      const control=join(captures,"resume.txt");
+      await writeFile(control,"paused");
+      for(let i=0;i<120;i++){
+        await new Promise(resolve=>setTimeout(resolve,2000));
+        const command=(await readFile(control,"utf8")).trim();
+        if(command==="stop")throw error;
+        if(command==="retry")break;
+        if(i===119)throw error;
+      }
+    }
   }
-  assert.equal(result.status,200,route+" failed: "+(result.data.error?.code??"")+
-    " "+(result.data.error?.request_id??""));
-  return result.data;
 }
-async function screen(page,view,exchange,name){
-  await page.goto(base+"/dashboard?view="+view+(exchange?"&exchange="+exchange:""));
-  await page.locator(".peer-pages").waitFor();
-  if(exchange)await page.locator(".peer-flow").waitFor();
-  assert(await page.evaluate(()=>document.documentElement.scrollWidth)<=1440,"Horizontal overflow on "+view);
-  if(captures)await page.screenshot({path:join(captures,name+".png"),fullPage:true});
+async function expectOk(page,route,body){
+  return checkpoint(route,async ()=>{
+    let result=await call(page,route,body);
+    const aiRoute=["task","pitch","transcribe","interview"].includes(route);
+    if(aiRoute&&[502,503,504].includes(result.status)){
+      console.log(route+" temporarily unavailable. Retrying once with the same account and input.");
+      await new Promise(resolve=>setTimeout(resolve,3500));
+      result=await call(page,route,body);
+    }
+    assert.equal(result.status,200,route+" failed: "+(result.data.error?.code??"")+
+      " "+(result.data.error?.request_id??""));
+    return result.data;
+  });
+}
+async function screen(page,view,exchange,name,mobile=true){
+  return checkpoint(name,async ()=>{
+    await page.goto(base+"/dashboard?view="+view+(exchange?"&exchange="+exchange:""));
+    await page.locator(".peer-pages").waitFor();
+    if(exchange)await page.locator(".peer-flow").waitFor();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth)<=1440,"Desktop overflow on "+view);
+    if(captures)await page.screenshot({path:join(captures,name+".png"),fullPage:true});
+    if(mobile){
+      await page.setViewportSize({width:390,height:844});
+      try {
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth)<=390,"Mobile overflow on "+view);
+        if(captures)await page.screenshot({path:join(captures,name+"-mobile.png"),fullPage:true});
+      } finally {
+        await page.setViewportSize({width:1440,height:900});
+      }
+    }
+  });
 }
 async function cleanup(user){
   const objectList=await admin("/storage/v1/object/list/peer-artifacts",{
@@ -202,6 +246,7 @@ try{
     await expectOk(page,"submission",{...taskRef,action:"submit",content:work});
     point=label+" pitch and written coaching";
     await screen(page,"pitch",friend.id,label+"-pitch");
+    await checkpoint(label+" record and play", async ()=>{
     await page.getByText("Rehearse aloud",{exact:true}).click();
     await page.getByRole("button",{name:"Record rehearsal"}).click();
     await page.getByRole("status").filter({hasText:"Recording"}).waitFor();
@@ -212,21 +257,26 @@ try{
     await page.getByText("Share this recording with my partner").click();
     await page.getByRole("button",{name:"Submit recording"}).click();
     await page.getByText("Recording shared with your partner.",{exact:true}).waitFor();
-    if(process.env.SHIFT_PEER_SPOKEN_WAV){
+    });
+    if(spokenPath){
       const audio=(await readFile(process.env.SHIFT_PEER_SPOKEN_WAV)).toString("base64");
-      const clip=await page.evaluate(async ({id,audio})=>{
+      const clip=await checkpoint(label+" spoken upload",()=>page.evaluate(async ({id,audio})=>{
         const wav=Uint8Array.from(atob(audio),byte=>byte.charCodeAt(0));
         const response=await fetch("/api/workflow/peer/upload/task/"+id+"?name=synthetic-speech.wav&shared=false",
           {method:"POST",headers:{"Content-Type":"audio/wav"},body:wav});
         return {status:response.status,data:await response.json()};
-      },{id:task.id,audio});
+      },{id:task.id,audio}));
       assert.equal(clip.status,201,"Spoken fixture upload failed.");
       const uploaded=await expectOk(page,"asset-list",{kind:"task",subject:task.id});
       const spoken=uploaded.items.find(item=>item.name==="synthetic-speech.wav");
       assert(spoken,"Uploaded synthetic speech was not found.");
       const transcript=await expectOk(page,"transcribe",{id:spoken.id,consent:true});
       assert.match(JSON.stringify(transcript),/forecast|evidence|recommend/i);
-      console.log(label+" transcribed synthetic speech through live Gemini.");
+      assert.equal((await call(c,"asset-link",{id:spoken.id})).status,404);
+      await page.reload();
+      const reopened=await expectOk(page,"asset-list",{kind:"task",subject:task.id});
+      assert(reopened.items.some(item=>item.id===spoken.id&&item.speech));
+      console.log(label+" transcribed and reopened synthetic speech through live Gemini.");
     }
     await expectOk(page,"pitch",{...taskRef,content:work,request_coaching:true});
     if(portfolioReady){
@@ -247,30 +297,42 @@ try{
     await page.reload();
     assert((await expectOk(page,"exchange",scope)).tasks.some(item=>item.mine&&item.revisions.length===2));
     await screen(page,"reports",friend.id,label+"-report");
+    await checkpoint(label+" PDF download",async ()=>{
     const promised=page.waitForEvent("download");
     await page.getByRole("button",{name:"Download PDF"}).click();
     const download=await promised;
     assert.equal(download.suggestedFilename(),"shift-growth-report.pdf");
     assert.equal((await readFile(await download.path())).subarray(0,5).toString(),"%PDF-");
+    if(captures)await download.saveAs(join(captures,label+"-growth-report.pdf"));
+    });
     if(portfolioReady){
       const share=await expectOk(page,"share-report",taskRef);
       const publicBrowser=await browser.newContext({viewport:{width:1440,height:900}});
       const viewer=await publicBrowser.newPage();
       const url=base+"/portfolio#"+share.token;
-      await viewer.goto(url);
-      await viewer.getByRole("heading",{name:"Student-authored work"}).waitFor();
+      await checkpoint(label+" open report link",async ()=>{
+        await viewer.goto("about:blank");
+        await viewer.goto(url);
+        await viewer.getByRole("heading",{name:"Student-authored work"}).waitFor();
+      });
       assert.equal(await viewer.getByText("Human peer feedback",{exact:true}).count(),0);
       assert.equal((await call(c,"revoke-report",{id:share.id})).status,404);
       await expectOk(page,"revoke-report",{id:share.id});
-      await viewer.goto(base+"/portfolio");
-      await viewer.goto(url);
-      await viewer.getByText("This link is unavailable.",{exact:false}).waitFor();
+      await checkpoint(label+" confirm report revocation",async ()=>{
+        await viewer.goto("about:blank");
+        await viewer.goto(url);
+        await viewer.getByText("This link is unavailable.",{exact:false}).waitFor();
+      });
       await publicBrowser.close();
     }
-    await page.getByText("Profile",{exact:true}).click();
+    await checkpoint(label+" reauthenticate",async ()=>{
+    if (!page.url().includes("/account")) {
+      await page.locator(".profile-menu summary").click();
     await page.getByRole("button",{name:"Sign out"}).click();
-    await page.waitForURL("**/account");
+      await page.waitForURL("**/account");
+    }
     await signIn(page,page===a?aUser:bUser);
+    });
     await screen(page,"reports",friend.id,label+"-restored-report");
     await page.getByRole("button",{name:"Download PDF"}).waitFor();
     console.log(label+" submitted a revision, rehearsed audio, received written coaching and reopened the PDF report after sign-in.");

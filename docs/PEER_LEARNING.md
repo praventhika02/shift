@@ -109,3 +109,27 @@ PDF export, share/revoke and session restoration still needs managed acceptance.
 Local SQL tests exercise interview ownership, reuse and report revocation.
 Temporary accounts, owned objects and associated test rows were removed and
 cleanup was checked.
+
+## Release acceptance follow-up
+
+The final authorised three-account run verified both connection modes and direct
+table isolation again. The first student generated a grounded inventory task,
+saved and submitted work, recorded and played rehearsal audio, transcribed
+synthetic speech and reopened the transcript. Written coaching and interview
+practice succeeded in the signed-in workflow. Repeating an answer reused its
+saved feedback. The outsider was denied access to the interview history and audio.
+The student received peer presentation feedback, submitted a second work version,
+and exported a readable two-page PDF containing the stored work and feedback.
+
+The runner paused at sharing after two immediate navigations on the same browser
+document failed to deliver the fragment to the hydrated viewer. Managed SQL
+confirmed that the link was active and resolved to the intended snapshot. The
+runner now opens sharing and revocation checks in a fresh document, and the viewer
+also listens for fragment changes after hydration. Direct navigation with a
+synthetic invalid token reached the actual API. The paused run expired and all
+three authorised temporary accounts and their objects and rows were cleaned up.
+
+The second student's task through report, browser revocation, and restoration
+after sign-out remain release gates. Local Gemini preflight generated an
+engineering trade-off matrix grounded in a synthetic project and peer question.
+See the [public pilot deployment guide](RELEASE_DEPLOYMENT.md) for configuration.

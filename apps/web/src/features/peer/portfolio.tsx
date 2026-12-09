@@ -12,16 +12,37 @@ export function PortfolioViewer() {
   const [result,setResult]=useState<Sections|null>(null);
   const [status,setStatus]=useState("Opening portfolio…");
   useEffect(()=>{
-    const token=location.hash.slice(1);
-    if (!token) {queueMicrotask(()=>setStatus("Open the full link shared by the student."));return;}
-    void fetch("/api/portfolio", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})})
-      .then(async response => {
+    let request: AbortController | undefined;
+    function openLink() {
+      request?.abort();
+      const token=location.hash.slice(1);
+      if (!token) {
+        queueMicrotask(()=>setStatus("Open the full link shared by the student."));
+        return;
+      }
+      const active=new AbortController();
+      request=active;
+      void fetch("/api/portfolio", {
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token}),
+        signal:active.signal,
+      }).then(async response=>{
         if (!response.ok) throw new Error();
         const payload=await response.json();
-        setResult(payload.sections);
-        history.replaceState(null,"",location.pathname);
-      })
-      .catch(()=>setStatus("This link is unavailable. Ask the student for a new link."));
+        if (!active.signal.aborted) setResult(payload.sections);
+      }).catch(()=>{
+        if (active.signal.aborted) return;
+        setResult(null);
+        setStatus("This link is unavailable. Ask the student for a new link.");
+      }).finally(()=>{
+        if (!active.signal.aborted) history.replaceState(null,"",location.pathname);
+      });
+    }
+    openLink();
+    window.addEventListener("hashchange",openLink);
+    return ()=>{
+      request?.abort();
+      window.removeEventListener("hashchange",openLink);
+    };
   },[]);
   return <main className="panel"><h1>SHIFT practice portfolio</h1>
     {result ? result.map(([label,body])=><section key={label}><h2>{label}</h2><p className="whitespace-pre-wrap">{body}</p></section>)

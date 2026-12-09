@@ -151,3 +151,24 @@ def test_gemini_switches_once_after_upstream_deadline(monkeypatch):
         "gemini-3.6-flash",
     ]
     assert ai.events[0]["upstream_status"] == 504
+
+
+def test_gemini_honours_short_rate_limit_once_without_switching_models(monkeypatch):
+    limited = quota({"@type": "RetryInfo", "retryDelay": "0.01s"})
+    fixture = GeminiFixture([limited, response('{"value":"valid"}')])
+    monkeypatch.setattr("app.services.ai_providers.genai.Client", fixture.client)
+    ai = AI(
+        Settings(
+            _env_file=None,
+            gemini_api_key="fixture",
+            gemini_fallback_model="gemini-3.6-flash",
+        ),
+        "request-id",
+    )
+
+    async def run():
+        return await ai.parse("stage", "Extract.", {}, Output)
+
+    assert anyio.run(run).value == "valid"
+    assert [call["model"] for call in fixture.calls] == [ai.settings.gemini_model] * 2
+    assert [event["outcome"] for event in ai.events] == ["ai_rate_limit", "completed"]

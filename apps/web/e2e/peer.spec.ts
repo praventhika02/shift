@@ -30,3 +30,13 @@ test("invitation token stays out of request URLs and survives opening the sign-i
   await page.getByRole("link",{name:"Sign in or register"}).click();
   await expect(page).toHaveURL(/\/account$/);
 });
+
+test("a portfolio fragment opened in the same tab triggers the private viewer request", async ({ page }) => {
+  await page.goto("/portfolio");
+  await page.getByText("Open the full link shared by the student.").waitFor();
+  const request=page.waitForRequest(item=>item.url().endsWith("/api/portfolio"));
+  await page.goto("/portfolio#"+"x".repeat(43));
+  const opened=await request;
+  expect(opened.method()).toBe("POST");
+  expect(opened.postDataJSON()).toEqual({token:"x".repeat(43)});
+});
